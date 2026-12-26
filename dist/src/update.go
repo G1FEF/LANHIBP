@@ -33,7 +33,7 @@ type progress struct {
 }
 type mirror struct {
 	started                  time.Time
-	matches, misses          atomic.Uint64
+	lookups                  lookupStats
 	width                    int
 	db                       inventory
 	manual                   chan chan error

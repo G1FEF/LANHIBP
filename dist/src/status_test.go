@@ -41,8 +41,7 @@ func TestLocalStatus(t *testing.T) {
 			}
 		}
 	}
-	m.matches.Store(1)
-	m.misses.Store(2)
+	m.lookups.total, m.lookups.matches = 3, 1
 	s := progress{Next: total / 2}
 	m.sample.Store(&rates{50, 3.25})
 	verify(s, "lanhibp "+version, "1 (33.33%)", "Initial download", "50.00% (524288/1048576 ranges)", "50.00 ranges/s", "3.250 MiB/s", "2h54m46s")
@@ -62,11 +61,11 @@ func TestStatusUptimeAndPercentage(t *testing.T) {
 	if s := m.snapshot(); s.Uptime < 7200 || s.MatchPercent != 0 {
 		t.Fatal(s)
 	}
-	m.matches.Store(2)
+	m.lookups.total, m.lookups.matches = 2, 2
 	if s := m.snapshot(); s.MatchPercent != 100 {
 		t.Fatal(s)
 	}
-	m.misses.Store(1)
+	m.lookups.total++
 	report := m.snapshot()
 	if report.MatchPercent != 66.67 {
 		t.Fatal(report)
@@ -97,5 +96,27 @@ func TestLookupRate(t *testing.T) {
 	report := statusReport{LookupsPerSecond: 1.25}
 	if err := report.print(&out); err != nil || !strings.Contains(out.String(), "Average lookups/s:    1.25") {
 		t.Fatal(out.String(), err)
+	}
+}
+
+func TestRollingLookupRate(t *testing.T) {
+	l := lookupStats{recent: []time.Duration{0, time.Second, time.Second + 1, 60 * time.Second}}
+	l.expire(61 * time.Second)
+	if len(l.recent) != 2 || l.recent[0] != time.Second+1 {
+		t.Fatal(l.recent)
+	}
+	l.expire(120 * time.Second)
+	if len(l.recent) != 0 {
+		t.Fatal(l.recent)
+	}
+	m := mirror{started: time.Now().Add(-10 * time.Second)}
+	m.status.Store(&progress{})
+	m.lookups.record(m.started, true)
+	if s := m.snapshot(); s.RecentRate <= 0 || s.RecentRate != s.LookupsPerSecond {
+		t.Fatal(s)
+	}
+	m.started = time.Now().Add(-2 * time.Minute)
+	if s := m.snapshot(); s.RecentRate != 0 || s.Lookups != 1 {
+		t.Fatal(s)
 	}
 }

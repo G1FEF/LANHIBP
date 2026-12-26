@@ -109,6 +109,9 @@ func TestAPI(t *testing.T) {
 		if json.Unmarshal(w.Body.Bytes(), &obj) != nil || obj["total_lookups"] != 2.0 || obj["positive_matches"] != 1.0 || obj["positive_match_percentage"] != 50.0 || obj["uptime_seconds"] == nil || obj["uptime_seconds"].(float64) < 3600 {
 			t.Fatal(w.Body.String())
 		}
+		if obj["lookups_per_second_60s"] != 2.0/60 {
+			t.Fatal(w.Body.String())
+		}
 		rate, ok := obj["average_lookups_per_second"].(float64)
 		seconds := obj["uptime_seconds"].(float64)
 		if !ok || rate > 2/seconds || rate < 2/(seconds+1) {
@@ -118,7 +121,7 @@ func TestAPI(t *testing.T) {
 }
 
 func TestConcurrentLookupCounters(t *testing.T) {
-	m := mirror{dir: t.TempDir()}
+	m := mirror{dir: t.TempDir(), started: time.Now().Add(-time.Hour)}
 	if err := m.checkpoint(progress{Completed: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
@@ -151,18 +154,18 @@ func TestConcurrentLookupCounters(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := m.snapshot()
-	if got.Lookups != 100 || got.Matches != 25 {
+	if got.Lookups != 100 || got.Matches != 25 || got.RecentRate != 100.0/60 {
 		t.Fatal(got)
 	}
 	var out strings.Builder
-	if err = got.print(&out); err != nil || !strings.Contains(out.String(), "Lookups since start:  100") || !strings.Contains(out.String(), "Positive matches:     25 (25.00%)") {
+	if err = got.print(&out); err != nil || !strings.Contains(out.String(), "Lookups/s (last 60s): 1.6667") || !strings.Contains(out.String(), "Lookups since start:  100") || !strings.Contains(out.String(), "Positive matches:     25 (25.00%)") {
 		t.Fatal(out.String(), err)
 	}
 	restarted := mirror{dir: m.dir}
 	if err = restarted.restore(); err != nil {
 		t.Fatal(err)
 	}
-	if got = restarted.snapshot(); got.Lookups != 0 || got.Matches != 0 || got.MatchPercent != 0 || got.LookupsPerSecond != 0 {
+	if got = restarted.snapshot(); got.Lookups != 0 || got.Matches != 0 || got.MatchPercent != 0 || got.LookupsPerSecond != 0 || got.RecentRate != 0 {
 		t.Fatal(got)
 	}
 }

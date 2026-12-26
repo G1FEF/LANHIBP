@@ -147,7 +147,11 @@ and idle time. It starts at zero and resets on restart.
 Both status views count successful password lookups and positive filter
 matches since service startup. Each repeat lookup counts separately.
 Refreshes leave the counters intact. A service restart, including one
-during an upgrade, resets both to zero. Only aggregate counts are retained.
+during an upgrade, resets both to zero. The rolling rate
+(`Lookups/s (last 60s)`) counts completed lookups in the preceding minute
+and divides by 60. During the first minute it divides by actual uptime.
+The service tracks completion times in memory only and stores no hashes
+from requests.
 
 The CLI reads the same live snapshot as GET /v1/status through a private
 status-only Unix socket at /var/lib/lanhibp/status.sock. If your service
