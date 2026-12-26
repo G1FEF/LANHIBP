@@ -6,6 +6,14 @@ number for corrections. Reset the numbers to the right of the one changed.
 Record each release's creation date as YYYY-MM-DD, newest first. Include
 changes to configuration, stored data, deployment and rollback when applicable.
 
+## 1.14.0 — 2026-12-26
+
+- Show average completed password lookups per second since service startup
+  in `--status` and `GET /v1/status`.
+
+**Upgrade from 1.13.0.** Run `sudo /usr/local/bin/lanhibp --upgrade`.
+No configuration or database changes are required.
+
 ## 1.13.0 — 2026-12-26
 
 - Show service uptime and the percentage of completed password lookups

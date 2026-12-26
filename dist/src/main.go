@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const version = "1.13.0"
+const version = "1.14.0"
 
 type config struct {
 	FilterBits     int          `json:"filter_bits"`

@@ -77,3 +77,25 @@ func TestStatusUptimeAndPercentage(t *testing.T) {
 		t.Fatal(out.String(), err)
 	}
 }
+
+func TestLookupRate(t *testing.T) {
+	for _, tc := range []struct {
+		count   uint64
+		elapsed time.Duration
+		want    float64
+	}{
+		{1, 0, 0},
+		{0, time.Hour, 0},
+		{2, 250 * time.Millisecond, 8},
+		{4500, time.Hour, 1.25},
+	} {
+		if got := lookupRate(tc.count, tc.elapsed); got != tc.want {
+			t.Errorf("lookupRate(%d, %v) = %g, want %g", tc.count, tc.elapsed, got, tc.want)
+		}
+	}
+	var out bytes.Buffer
+	report := statusReport{LookupsPerSecond: 1.25}
+	if err := report.print(&out); err != nil || !strings.Contains(out.String(), "Average lookups/s:    1.25") {
+		t.Fatal(out.String(), err)
+	}
+}

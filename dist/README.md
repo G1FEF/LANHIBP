@@ -140,7 +140,9 @@ the next scheduled refresh or retry time in UTC.
 
 Both status views show service uptime and the percentage of completed lookups
 that returned a positive match. The percentage is zero before the first lookup
-and rounded to two decimal places. Uptime starts with the service process.
+and rounded to two decimal places. The average lookups per second
+equals completed lookups divided by elapsed service time, including startup
+and idle time. It starts at zero and resets on restart.
 
 Both status views count successful password lookups and positive filter
 matches since service startup. Each repeat lookup counts separately.

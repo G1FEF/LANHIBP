@@ -58,9 +58,10 @@ Send no body. HTTP 200 means the status request succeeded even while downloading
 
 ```json
 {
-  "version": "1.13.0",
+  "version": "1.14.0",
   "uptime_seconds": 90061,
   "total_lookups": 12500,
+  "average_lookups_per_second": 0.1387948168463597,
   "positive_matches": 342,
   "positive_match_percentage": 2.74,
   "database_size_bytes": 6442450944,
@@ -91,6 +92,9 @@ Send no body. HTTP 200 means the status request succeeded even while downloading
 * version is the running service version as a major.minor.bugfixes string. The API path remains /v1. Builds before 1.1.0 omit this field.
 * uptime_seconds is the elapsed time in whole seconds since the service
   process started, including startup and database scanning.
+* average_lookups_per_second divides total_lookups by elapsed service time
+  in seconds, including fractional seconds and idle time. It resets on
+  restart and is zero before the first completed lookup.
 * positive_match_percentage is 100 × positive_matches / total_lookups,
   rounded to two decimal places. It is zero before the first completed lookup.
 * total_lookups counts completed POST /v1/check decisions since the service

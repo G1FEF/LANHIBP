@@ -17,13 +17,21 @@ type statusReport struct {
 	databaseStats
 	progress
 	metrics
-	Uptime       int64   `json:"uptime_seconds"`
-	MatchPercent float64 `json:"positive_match_percentage"`
-	Lookups      uint64  `json:"total_lookups"`
-	Matches      uint64  `json:"positive_matches"`
-	Version      string  `json:"version"`
-	Ready        bool    `json:"ready"`
-	Total        int     `json:"total_prefixes"`
+	Uptime           int64   `json:"uptime_seconds"`
+	LookupsPerSecond float64 `json:"average_lookups_per_second"`
+	MatchPercent     float64 `json:"positive_match_percentage"`
+	Lookups          uint64  `json:"total_lookups"`
+	Matches          uint64  `json:"positive_matches"`
+	Version          string  `json:"version"`
+	Ready            bool    `json:"ready"`
+	Total            int     `json:"total_prefixes"`
+}
+
+func lookupRate(lookups uint64, elapsed time.Duration) float64 {
+	if elapsed <= 0 {
+		return 0
+	}
+	return float64(lookups) / elapsed.Seconds()
 }
 
 func (m *mirror) snapshot() statusReport {
@@ -35,12 +43,13 @@ func (m *mirror) snapshot() statusReport {
 	if lookups > 0 {
 		percent = math.Round(10000*float64(hits)/float64(lookups)) / 100
 	}
-	var uptime int64
+	var elapsed time.Duration
 	if !m.started.IsZero() {
-		uptime = int64(time.Since(m.started) / time.Second)
+		elapsed = time.Since(m.started)
 	}
 	return statusReport{databaseStats: m.database(), progress: s, metrics: m.metrics(s),
-		Uptime: uptime, MatchPercent: percent, Lookups: lookups, Matches: hits, Version: version, Ready: !s.Completed.IsZero(), Total: total}
+		Uptime: int64(elapsed / time.Second), LookupsPerSecond: lookupRate(lookups, elapsed),
+		MatchPercent: percent, Lookups: lookups, Matches: hits, Version: version, Ready: !s.Completed.IsZero(), Total: total}
 }
 
 // Only called with the exclusive data lock held. A crash can leave a socket
@@ -152,6 +161,6 @@ func (s statusReport) print(out io.Writer) error {
 		width += fmt.Sprintf(" (%d ranges awaiting conversion)", s.Pending)
 	}
 	db := scan + fmt.Sprintf("Database:      %.3f GiB (%d bytes)%s\nHashes:        %d%s\nFilter target: %s\n", float64(s.Bytes)/(1<<30), s.Bytes, note, s.Hashes, note, width)
-	_, err := fmt.Fprintf(out, "lanhibp %s\nUptime:        %s\nSync:          %s\nReady:         %s\nLookups since start:  %d\nPositive matches:     %d (%.2f%%)\n%sProgress:      %.2f%% (%d/%d ranges)\nRate:          %.2f ranges/s (limit %d/s)\nDownload:      %.3f MiB/s\nRemaining:     %s\nLast complete: %s\n%s", s.Version, time.Duration(s.Uptime)*time.Second, phase, ready, s.Lookups, s.Matches, s.MatchPercent, db, s.Percent, count, s.Total, s.Rate, s.Limit, s.Payload, eta, last, schedule)
+	_, err := fmt.Fprintf(out, "lanhibp %s\nUptime:        %s\nSync:          %s\nReady:         %s\nLookups since start:  %d\nAverage lookups/s:    %.5g\nPositive matches:     %d (%.2f%%)\n%sProgress:      %.2f%% (%d/%d ranges)\nRate:          %.2f ranges/s (limit %d/s)\nDownload:      %.3f MiB/s\nRemaining:     %s\nLast complete: %s\n%s", s.Version, time.Duration(s.Uptime)*time.Second, phase, ready, s.Lookups, s.LookupsPerSecond, s.Matches, s.MatchPercent, db, s.Percent, count, s.Total, s.Rate, s.Limit, s.Payload, eta, last, schedule)
 	return err
 }
