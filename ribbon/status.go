@@ -116,13 +116,13 @@ func (s statusReport) print(out io.Writer) error {
 	if s.ETA != nil {
 		eta = (time.Duration(*s.ETA) * time.Second).String()
 	}
-	scan := "Startup scan:  Listing filter files (ETA unknown)\n"
+	scan := "Startup scan:  Listing filter files | 0.00 files/s | ETA unknown\n"
 	if !s.Scanning || s.ScanTotal > 0 {
 		left := "unknown"
 		if s.ScanETA != nil {
 			left = (time.Duration(*s.ScanETA) * time.Second).String()
 		}
-		scan = fmt.Sprintf("Startup scan:  %.2f%% (%d/%d files) | ETA %s\n", s.ScanPercent, s.ScanDone, s.ScanTotal, left)
+		scan = fmt.Sprintf("Startup scan:  %.2f%% (%d/%d files) | %.2f files/s | ETA %s\n", s.ScanPercent, s.ScanDone, s.ScanTotal, s.ScanRate, left)
 	}
 	note := ""
 	if s.Scanning {

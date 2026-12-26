@@ -143,7 +143,10 @@ func (m *mirror) logScanTicks(ticks <-chan time.Time, finished <-chan struct{}) 
 func (m *mirror) logScan(now time.Time, final bool) {
 	m.db.mu.Lock()
 	s := m.db.snapshot(now)
-	elapsed := now.Sub(m.db.verificationStart).Seconds()
+	rate := s.ScanRate
+	if !s.Scanning {
+		rate = m.db.scanRate(now)
+	}
 	m.db.mu.Unlock()
 	if !final && !s.Scanning {
 		return
@@ -157,10 +160,6 @@ func (m *mirror) logScan(now time.Time, final bool) {
 		state = "stopped"
 	case s.ScanTotal == 0:
 		state = "listing"
-	}
-	var rate float64
-	if elapsed > 0 && s.ScanDone > 0 {
-		rate = float64(s.ScanDone) / elapsed
 	}
 	eta := "unknown"
 	if s.ScanETA != nil {

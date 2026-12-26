@@ -63,8 +63,9 @@ It cannot enumerate passwords or return their original breach counts.
 At startup the service reads and verifies existing filters in the background.
 `--status` and `GET /v1/status` mark totals as partial until this finishes.
 The startup scan first lists existing files and then verifies them.
-For example, `Startup scan:  25.00% (100/400 files) | ETA 30s` means
-100 of the 400 discovered files have been checked. The estimate uses the
+For example, `Startup scan:  25.00% (100/400 files) | 10.00 files/s | ETA 30s` means
+100 of the 400 discovered files have been checked. The rate updates on
+each status request and returns to zero when verification finishes. The ETA uses the
 average verification speed since listing finished. It is unknown until
 the first file is checked. Completion includes invalid files, so check
 the invalid count separately. A completed scan does not mean the initial

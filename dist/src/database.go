@@ -19,6 +19,7 @@ type databaseStats struct {
 	Scanning    bool    `json:"database_scanning"`
 	ScanDone    int     `json:"database_scan_files_processed"`
 	ScanTotal   int     `json:"database_scan_files_total"`
+	ScanRate    float64 `json:"database_scan_files_per_second"`
 	ScanPercent float64 `json:"database_scan_percent_complete"`
 	ScanETA     *int64  `json:"database_scan_eta_seconds"`
 	Invalid     int     `json:"invalid_filters"`
@@ -52,6 +53,15 @@ func (m *mirror) database() databaseStats {
 	return m.db.snapshot(time.Now())
 }
 
+// Caller holds the inventory lock. Completion logs also use this average.
+func (d *inventory) scanRate(now time.Time) float64 {
+	elapsed := now.Sub(d.verificationStart).Seconds()
+	if d.verificationStart.IsZero() || elapsed <= 0 {
+		return 0
+	}
+	return math.Round(100*float64(d.stats.ScanDone)/elapsed) / 100
+}
+
 // Caller holds the inventory lock. Estimate only file verification work,
 // excluding directory enumeration and unrelated network activity.
 func (d *inventory) snapshot(now time.Time) databaseStats {
@@ -60,6 +70,7 @@ func (d *inventory) snapshot(now time.Time) databaseStats {
 		s.ScanPercent = 100
 		s.ScanETA = new(int64)
 	} else if s.ScanDone > 0 && s.ScanTotal > 0 {
+		s.ScanRate = d.scanRate(now)
 		s.ScanPercent = float64(s.ScanDone*10000/s.ScanTotal) / 100
 		elapsed := now.Sub(d.verificationStart).Seconds()
 		if elapsed > 0 {

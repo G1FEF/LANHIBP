@@ -82,7 +82,7 @@ func TestDatabaseAccounting(t *testing.T) {
 	m.db.stats.Scanning = true
 	m.scanDatabase(context.Background())
 	got := m.snapshot()
-	if got.Scanning || got.ScanDone != 2 || got.ScanTotal != 2 || got.ScanPercent != 100 || got.ScanETA == nil || *got.ScanETA != 0 || got.Pending != 1 || got.Bytes != size || got.Hashes != 2200 || got.Invalid != 1 {
+	if got.Scanning || got.ScanRate != 0 || got.ScanDone != 2 || got.ScanTotal != 2 || got.ScanPercent != 100 || got.ScanETA == nil || *got.ScanETA != 0 || got.Pending != 1 || got.Bytes != size || got.Hashes != 2200 || got.Invalid != 1 {
 		t.Fatal(got)
 	}
 	allow, _ := rules([]string{"127.0.0.1"})
@@ -178,14 +178,14 @@ func TestScanProgress(t *testing.T) {
 	now := time.Now()
 	m := mirror{dir: t.TempDir()}
 	m.db.stats.Scanning = true
-	if s := m.database(); s.ScanETA != nil || s.ScanPercent != 0 {
+	if s := m.database(); s.ScanETA != nil || s.ScanRate != 0 || s.ScanPercent != 0 {
 		t.Fatal(s)
 	}
 	m.db.verificationStart = now.Add(-10 * time.Second)
 	m.db.stats.ScanTotal = 400
 	m.db.stats.ScanDone = 100
 	s := m.db.snapshot(now)
-	if s.ScanPercent != 25 || s.ScanETA == nil || *s.ScanETA != 30 {
+	if s.ScanRate != 10 || s.ScanPercent != 25 || s.ScanETA == nil || *s.ScanETA != 30 {
 		t.Fatal(s)
 	}
 	m.status.Store(&progress{Next: total / 2})
@@ -198,10 +198,16 @@ func TestScanProgress(t *testing.T) {
 	if json.Unmarshal(w.Body.Bytes(), &fields) != nil || fields["database_scan_percent_complete"] != 25.0 || fields["database_scan_files_processed"] != 100.0 || fields["database_scan_files_total"] != 400.0 || fields["database_scan_eta_seconds"] == nil || fields["percent_complete"] != 50.0 || fields["eta_seconds"] != nil {
 		t.Fatal(w.Body.String())
 	}
+	if rate, ok := fields["database_scan_files_per_second"].(float64); !ok || rate <= 0 || rate > 10 {
+		t.Fatal(fields)
+	}
+	if slower := m.db.snapshot(now.Add(20 * time.Second)); slower.ScanRate != 3.33 {
+		t.Fatal(slower)
+	}
 	report := m.snapshot()
 	report.databaseStats = s
 	var output bytes.Buffer
-	if err := report.print(&output); err != nil || !strings.Contains(output.String(), "25.00% (100/400 files) | ETA 30s") || !strings.Contains(output.String(), "50.00% (524288/1048576 ranges)") {
+	if err := report.print(&output); err != nil || !strings.Contains(output.String(), "25.00% (100/400 files) | 10.00 files/s | ETA 30s") || !strings.Contains(output.String(), "50.00% (524288/1048576 ranges)") {
 		t.Fatal(err, output.String())
 	}
 	m.db.stats = databaseStats{Scanning: true}

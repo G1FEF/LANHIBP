@@ -6,6 +6,14 @@ number for corrections. Reset the numbers to the right of the one changed.
 Record each release's creation date as YYYY-MM-DD, newest first. Include
 changes to configuration, stored data, deployment and rollback when applicable.
 
+## 1.11.0 — 2026-12-26
+
+- Show the current average startup scan rate in files per second in
+  `--status` and as `database_scan_files_per_second` in `GET /v1/status`.
+
+**Upgrade from 1.10.0.** Run `sudo /usr/local/bin/lanhibp --upgrade`.
+No configuration changes or database rebuild are required.
+
 ## 1.10.0 — 2026-12-26
 
 - Log the startup database scan every 300 seconds and on completion,

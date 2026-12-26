@@ -58,12 +58,13 @@ Send no body. HTTP 200 means the status request succeeded even while downloading
 
 ```json
 {
-  "version": "1.10.0",
+  "version": "1.11.0",
   "database_size_bytes": 6442450944,
   "total_hashes": 1038090240,
   "database_scanning": false,
   "database_scan_files_processed": 524288,
   "database_scan_files_total": 524288,
+  "database_scan_files_per_second": 0,
   "database_scan_percent_complete": 100,
   "database_scan_eta_seconds": 0,
   "invalid_filters": 0,
@@ -96,6 +97,9 @@ Send no body. HTTP 200 means the status request succeeded even while downloading
   It stays zero during enumeration. database_scan_files_processed counts
   verification attempts, including invalid files. New files downloaded after
   enumeration contribute to the database totals without changing this scan.
+* database_scan_files_per_second is the average number of files checked per
+  second since verification began. It is recalculated on each status request,
+  rounded to two decimal places and zero during listing and after completion.
 * database_scan_percent_complete is the processed percentage, truncated
   to two decimals. database_scan_eta_seconds estimates verification time
   left from average files per second, rounded up. It is null during listing
