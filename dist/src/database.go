@@ -112,6 +112,21 @@ func (m *mirror) publish(f filter) error {
 }
 
 func (m *mirror) scanDatabase(ctx context.Context) {
+	ticker := time.NewTicker(300 * time.Second)
+	defer ticker.Stop()
+	finished := make(chan struct{})
+	logged := make(chan struct{})
+	go func() {
+		defer close(logged)
+		m.logScanTicks(ticker.C, finished)
+	}()
+	m.verifyDatabase(ctx)
+	close(finished)
+	<-logged
+}
+
+// Keep the timer independent of filesystem reads, which can block on slow disks.
+func (m *mirror) verifyDatabase(ctx context.Context) {
 	// Collect only existing prefixes so partial mirrors have an accurate
 	// denominator. New downloads are counted separately by publish.
 	prefixes := make([]uint32, 0, total)

@@ -6,13 +6,16 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 )
 
 const logLimit = 5 << 20
 
-// The scheduler is the only log writer. Keep progress independent of the
-// durable cursor so a logging error cannot interrupt the mirror.
+// Both scan and sweep writers share the same rotation and append operation.
+var progressMu sync.Mutex
+
+// Logging errors must not interrupt the mirror.
 type sweepLog struct {
 	m      *mirror
 	phase  string
@@ -66,6 +69,8 @@ func logStartup(dir string) {
 }
 
 func appendProgress(path, line string) error {
+	progressMu.Lock()
+	defer progressMu.Unlock()
 	info, err := os.Stat(path)
 	if err != nil && !os.IsNotExist(err) {
 		return err
@@ -121,4 +126,49 @@ func (m *mirror) metrics(s progress) metrics {
 		v.Payload = math.Round(r.payload*1000) / 1000
 	}
 	return v
+}
+
+func (m *mirror) logScanTicks(ticks <-chan time.Time, finished <-chan struct{}) {
+	for {
+		select {
+		case now := <-ticks:
+			m.logScan(now, false)
+		case <-finished:
+			m.logScan(time.Now(), true)
+			return
+		}
+	}
+}
+
+func (m *mirror) logScan(now time.Time, final bool) {
+	m.db.mu.Lock()
+	s := m.db.snapshot(now)
+	elapsed := now.Sub(m.db.verificationStart).Seconds()
+	m.db.mu.Unlock()
+	if !final && !s.Scanning {
+		return
+	}
+
+	state := "running"
+	switch {
+	case !s.Scanning:
+		state = "completed"
+	case final:
+		state = "stopped"
+	case s.ScanTotal == 0:
+		state = "listing"
+	}
+	var rate float64
+	if elapsed > 0 && s.ScanDone > 0 {
+		rate = float64(s.ScanDone) / elapsed
+	}
+	eta := "unknown"
+	if s.ScanETA != nil {
+		eta = (time.Duration(*s.ScanETA) * time.Second).String()
+	}
+	line := fmt.Sprintf("%s phase=scan state=%s progress=%d/%d (%.2f%%) rate=%.2f files/s eta=%s invalid=%d\n",
+		now.UTC().Format(time.RFC3339), state, s.ScanDone, s.ScanTotal, s.ScanPercent, rate, eta, s.Invalid)
+	if err := appendProgress(filepath.Join(m.dir, "progress.log"), line); err != nil {
+		log.Printf("cannot write scan progress: %v", err)
+	}
 }

@@ -6,6 +6,16 @@ number for corrections. Reset the numbers to the right of the one changed.
 Record each release's creation date as YYYY-MM-DD, newest first. Include
 changes to configuration, stored data, deployment and rollback when applicable.
 
+## 1.10.0 — 2026-12-26
+
+- Log the startup database scan every 300 seconds and on completion,
+  including files checked, percentage, average files per second, estimated
+  time remaining and invalid entries. Download logging stays at 30 seconds.
+- Coordinate scan and download writes during log rotation.
+
+**Upgrade from 1.9.0.** Run `sudo /usr/local/bin/lanhibp --upgrade`.
+No configuration changes or database rebuild are required.
+
 ## 1.9.0 — 2026-12-26
 
 - Report startup scan progress, files processed, total files and estimated

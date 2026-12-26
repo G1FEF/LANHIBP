@@ -337,6 +337,24 @@ that directory.
 tail -F /var/lib/lanhibp/progress.log
 ```
 
+While the startup scan is active, the service writes a `phase=scan`
+entry every 300 seconds. It also logs completion for scans shorter than
+five minutes. Example after five minutes of verification:
+
+```text
+2026-12-26T12:05:00Z phase=scan state=running progress=15000/60000 (25.00%) rate=50.00 files/s eta=15m0s invalid=0
+```
+
+The scan rate is the average number of files checked per second since
+verification began. Percentage and ETA use the same calculation as
+`--status` and `GET /v1/status`. While the service is still listing
+files, the log shows `state=listing` and `eta=unknown`. The invalid count
+includes unreadable or corrupt entries. To follow scan entries only:
+
+```sh
+tail -F /var/lib/lanhibp/progress.log | grep --line-buffered 'phase=scan'
+```
+
 Example entry during a scheduled refresh with all ranges unchanged:
 
 ```text
@@ -358,7 +376,7 @@ for error details.
   at startup, during pauses and when progress stalls. Restarting or resuming
   resets the rate sample and retains the saved cursor.
 * Rotation keeps progress.log and progress.log.1, up to 5 MiB each.
-  Entries contain startup and sweep information. A log write failure is reported
+  Entries contain startup, scan and sweep information. A log write failure is reported
   in the systemd journal and does not stop downloads.
 
 ## Updates and recovery

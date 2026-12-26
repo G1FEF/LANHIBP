@@ -72,3 +72,48 @@ func TestProgressLog(t *testing.T) {
 		t.Fatal("new log missing")
 	}
 }
+
+func TestScanLogTicks(t *testing.T) {
+	m := mirror{dir: t.TempDir()}
+	start := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	m.db.stats = databaseStats{Scanning: true, ScanDone: 15000, ScanTotal: 60000}
+	m.db.verificationStart = start
+	ticks := make(chan time.Time)
+	finished := make(chan struct{})
+	done := make(chan struct{})
+	go func() { m.logScanTicks(ticks, finished); close(done) }()
+	ticks <- start.Add(300 * time.Second)
+	ticks <- start.Add(600 * time.Second)
+	close(finished)
+	<-done
+	b, err := os.ReadFile(filepath.Join(m.dir, "progress.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if len(lines) != 3 || !strings.Contains(lines[0], "12:05:00Z phase=scan state=running progress=15000/60000 (25.00%) rate=50.00 files/s eta=15m0s") ||
+		!strings.Contains(lines[1], "12:10:00Z phase=scan state=running progress=15000/60000 (25.00%) rate=25.00 files/s eta=30m0s") ||
+		!strings.Contains(lines[2], "state=stopped") {
+		t.Fatal(string(b))
+	}
+	if m.sample.Load() != nil {
+		t.Fatal("scan replaced download rate")
+	}
+}
+
+func TestScanLogLifecycle(t *testing.T) {
+	m := mirror{dir: t.TempDir()}
+	m.db.stats.Scanning = true
+	now := time.Now()
+	m.logScan(now, false)
+	m.db.verificationStart = now
+	m.db.stats = databaseStats{ScanDone: 600, ScanTotal: 600, Invalid: 1}
+	m.logScan(now.Add(6*time.Second), false)
+	m.logScan(now.Add(6*time.Second), true)
+	b, err := os.ReadFile(filepath.Join(m.dir, "progress.log"))
+	if err != nil || strings.Count(string(b), "phase=scan") != 2 ||
+		!strings.Contains(string(b), "state=listing progress=0/0 (0.00%) rate=0.00 files/s eta=unknown") ||
+		!strings.Contains(string(b), "state=completed progress=600/600 (100.00%) rate=100.00 files/s eta=0s invalid=1") {
+		t.Fatal(err, string(b))
+	}
+}
