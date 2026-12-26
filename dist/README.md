@@ -150,6 +150,9 @@ Refreshes leave the counters intact. A service restart, including one
 during an upgrade, resets both to zero. The rolling rate
 (`Lookups/s (last 60s)`) counts completed lookups in the preceding minute
 and divides by 60. During the first minute it divides by actual uptime.
+`Peak lookups/s` shows the most completed lookups in any rolling one-second
+window since startup. Idle periods and database refreshes leave the peak
+intact. Restarting the service resets it to zero.
 The service tracks completion times in memory only and stores no hashes
 from requests.
 

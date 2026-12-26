@@ -109,7 +109,7 @@ func TestAPI(t *testing.T) {
 		if json.Unmarshal(w.Body.Bytes(), &obj) != nil || obj["total_lookups"] != 2.0 || obj["positive_matches"] != 1.0 || obj["positive_match_percentage"] != 50.0 || obj["uptime_seconds"] == nil || obj["uptime_seconds"].(float64) < 3600 {
 			t.Fatal(w.Body.String())
 		}
-		if obj["lookups_per_second_60s"] != 2.0/60 {
+		if obj["lookups_per_second_60s"] != 2.0/60 || obj["peak_lookups_per_second"] == nil || obj["peak_lookups_per_second"].(float64) < 1 {
 			t.Fatal(w.Body.String())
 		}
 		rate, ok := obj["average_lookups_per_second"].(float64)
@@ -165,7 +165,7 @@ func TestConcurrentLookupCounters(t *testing.T) {
 	if err = restarted.restore(); err != nil {
 		t.Fatal(err)
 	}
-	if got = restarted.snapshot(); got.Lookups != 0 || got.Matches != 0 || got.MatchPercent != 0 || got.LookupsPerSecond != 0 || got.RecentRate != 0 {
+	if got = restarted.snapshot(); got.Lookups != 0 || got.Matches != 0 || got.MatchPercent != 0 || got.LookupsPerSecond != 0 || got.RecentRate != 0 || got.PeakRate != 0 {
 		t.Fatal(got)
 	}
 }

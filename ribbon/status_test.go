@@ -120,3 +120,31 @@ func TestRollingLookupRate(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+func TestPeakLookupRate(t *testing.T) {
+	m := mirror{started: time.Now().Add(-3 * time.Minute)}
+	m.status.Store(&progress{})
+	// Cross a whole-second boundary, then expire the first completion exactly.
+	for _, ms := range []int{900, 1000, 1100, 1900} {
+		m.lookups.recordAt(time.Duration(ms)*time.Millisecond, ms == 900)
+	}
+	if m.lookups.peak != 3 || m.lookups.lastSecond != 3 {
+		t.Fatal(m.lookups.peak, m.lookups.lastSecond)
+	}
+	// The peak survives a long gap and can be exceeded by a later burst.
+	m.lookups.recordAt(90*time.Second, false)
+	if m.lookups.peak != 3 || m.lookups.lastSecond != 1 {
+		t.Fatal(m.lookups.peak, m.lookups.lastSecond)
+	}
+	for range 3 {
+		m.lookups.recordAt(90*time.Second, true)
+	}
+	s := m.snapshot()
+	if s.PeakRate != 4 || s.RecentRate != 0 || s.Lookups != 8 {
+		t.Fatal(s)
+	}
+	var out bytes.Buffer
+	if err := s.print(&out); err != nil || !strings.Contains(out.String(), "Peak lookups/s:       4") {
+		t.Fatal(out.String(), err)
+	}
+}
