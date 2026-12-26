@@ -1,0 +1,318 @@
+# LAN HIBP Ribbon service
+
+[Version history](VERSION_HISTORY.md) · [Production update procedure](UPDATING.md)
+
+Go service for Debian 13. Downloads the [HIBP Pwned Passwords SHA-1 corpus](https://haveibeenpwned.com/API/v3#PwnedPasswords)
+in prefix order and builds a 32-bit standard Ribbon filter per range.
+See [API.md](API.md) for the HTTPS contract and Laravel integration.
+Independent implementation using the Go standard library. No PHP, SQLite,
+cron, reverse proxy, HIBP key or external Go modules are needed on the VM.
+
+## Sizing for up to 100 lookups/s
+
+* Start with **2 vCPUs, 16 GiB RAM and 40 GiB SSD-backed virtual disk**
+  including the OS. The service reads only one small file per request. Linux
+  can use most available RAM for its filesystem cache. For a mechanical HDD,
+  use 24 GiB RAM and 40 GiB disk and test cold-cache latency. Random seeks can
+  bottleneck even with ample CPU. Prefer SSD when consistent latency matters.
+* 32 live ranges containing 63,362 hashes projected to 9.26 GiB of file bytes
+  and 12 GiB allocated on 4 KiB blocks, before inode and directory overhead.
+  Allow for growth. Use local ext4 with at least 1.2 million **free inodes**
+  before initial sync (check df -i). There are 1,048,576 files in 4,096
+  subdirectories. No second corpus copy or plaintext staging is needed.
+* Local ARM Mac smoke test with 256 synthetic cached files and TLS connection
+  reuse ran 1,000 positive checks at 100/s in 9.99s, p95 1.96 ms and p99
+  3.33 ms. This does not measure Debian VM, LAN, TLS handshake or cold HDD
+  performance. Validate latency with your actual clients before cutover.
+
+## Check the installed version
+
+```sh
+/usr/local/bin/lanhibp --version
+```
+
+From 1.2.0 this prints `lanhibp 1.2.0` for that release and exits without
+loading configuration, locking data or starting the service. It works while
+systemd is stopped. To check a running process after replacing the binary,
+compare with the version reported by `GET /v1/status`.
+
+## Check live download progress
+
+From 1.3.0, run on the VM as root or the lanhibp service user:
+
+```sh
+/usr/local/bin/lanhibp --status
+```
+
+For a continuously updated display use `watch -n 5 /usr/local/bin/lanhibp --status`.
+The report shows the running version, sync phase, readiness, percentage,
+range counts, rate, adaptive limit, payload throughput and estimated time
+left. Rates use the latest 30-second sample. The ETA is unknown until
+progress is measurable or while paused. Idle and paused reports include
+the next scheduled refresh or retry time in UTC.
+
+The CLI reads the same live snapshot as GET /v1/status through a private
+status-only Unix socket at /var/lib/lanhibp/status.sock. If your service
+uses a custom data directory, pass the same `--data /path` to the command.
+No configuration, HTTPS connection or allowlist change is needed. The command
+exits nonzero if the service is stopped, inaccessible or too old. It does
+not start a second service. Check the journal for listener errors.
+
+## Trigger a database refresh
+
+From 1.4.0 run as root or the service user on the VM:
+
+```sh
+/usr/local/bin/lanhibp --update
+/usr/local/bin/lanhibp --status
+```
+
+The first command asks the running service to start a full conditional
+refresh now and exits after the scheduler accepts it. Check progress with
+the second command. The current filters remain available. Unchanged ranges
+are checked with ETags and the configured refresh rate, concurrency and
+adaptive backoff apply. The next scheduled refresh is measured from completion.
+
+This command skips only the normal interval between sweeps. It exits nonzero
+when the initial download or another sweep is running, a retry delay applies,
+or the service cannot be reached. It never queues a second sweep. It uses
+the private update.sock in /var/lib/lanhibp. Supply the same --data directory
+as the service if customised. No network API can trigger a refresh.
+
+## Installation
+
+Use a dedicated DNS name pointing to the LAN IP for internal clients.
+For automatic issuance, follow [Let’s Encrypt HTTP-01](#automatic-https)
+below in place of the manual configuration and PEM installation commands.
+For manual TLS, have a trusted certificate
+and matching unencrypted private key ready. Install your private CA on clients
+if applicable. Run the following as root in the extracted release directory.
+The binary names match dpkg architectures amd64 and arm64.
+
+```sh
+sha256sum -c SHA256SUMS
+apt-get update
+apt-get install -y ca-certificates curl
+adduser --system --group --no-create-home lanhibp
+install -m 0755 "lanhibp-linux-$(dpkg --print-architecture)" /usr/local/bin/lanhibp
+install -d -o root -g lanhibp -m 0750 /etc/lanhibp
+install -o root -g lanhibp -m 0640 deploy/config.json /etc/lanhibp/config.json
+install -o root -g lanhibp -m 0640 /path/to/fullchain.pem /etc/lanhibp/fullchain.pem
+install -o root -g lanhibp -m 0640 /path/to/key.pem /etc/lanhibp/key.pem
+editor /etc/lanhibp/config.json
+install -m 0644 deploy/lanhibp.service /etc/systemd/system/lanhibp.service
+systemd-analyze verify /etc/systemd/system/lanhibp.service
+systemctl daemon-reload
+systemctl enable --now lanhibp
+systemctl status lanhibp
+journalctl -u lanhibp -f
+```
+
+The supplied config listens on TCP 8443 and permits only loopback. Replace
+the allow array with your actual clients. Example:
+
+```json
+"allow": ["127.0.0.1", "::1", "192.168.1.42", "10.20.30.0/24", "fd12:3456::/64"]
+```
+
+An empty array denies everyone. Invalid entries stop startup. Mapped IPv4
+peers use IPv4 rules. Use network addresses for CIDRs. Restrict TCP 8443
+with the VM firewall as well because HTTP 403 happens after TLS negotiation.
+Permit outbound DNS and HTTPS to api.pwnedpasswords.com. Restart lanhibp
+after changing configuration or manually replacing a certificate. A changed
+refresh_days takes effect when the next sweep completes.
+
+Check progress via an allowed client or locally using your certificate name:
+
+```sh
+curl --fail --resolve hibp.lan.example:8443:127.0.0.1 https://hibp.lan.example:8443/v1/status
+df -h /var/lib/lanhibp
+df -i /var/lib/lanhibp
+```
+
+## Automatic HTTPS
+
+Optional on Debian 13. The service runs Certbot in webroot mode to request
+and renew a single hostname certificate from Let’s Encrypt. The Go process
+binds TCP 80 during Certbot checks and serves only GET requests for challenge
+tokens under /.well-known/acme-challenge/. Its HTTP listener has no API,
+redirect or LAN allowlist. Outside checks the listener closes. API requests
+always use HTTPS on the configured listen address and the regular allowlist.
+
+1. Choose a hostname under a public domain you control. Public A and any
+   AAAA records must route to the VM for validation. Forward public TCP 80
+   to VM TCP 80 if using NAT. Leave port 80 available for future renewals
+   and allow outbound HTTPS to Let’s Encrypt. No other process may bind
+   port 80 on the VM. Keep TCP 8443 private. Split DNS can resolve the
+   same hostname to the LAN IP for clients. A LAN-only DNS name or blocked
+   inbound HTTP cannot pass [HTTP-01](https://letsencrypt.org/docs/challenge-types/).
+2. Install the new binary, service user, /etc/lanhibp directory and base
+   systemd service as above. Run the following from the release directory
+   as root. The drop-in lets the unprivileged service bind a low port.
+
+```sh
+apt-get install -y certbot
+install -d -m 0755 /etc/systemd/system/lanhibp.service.d
+install -m 0644 deploy/http01.conf /etc/systemd/system/lanhibp.service.d/http01.conf
+test -e /etc/lanhibp/config.json || install -o root -g lanhibp -m 0640 deploy/config-http01.json /etc/lanhibp/config.json
+editor /etc/lanhibp/config.json
+```
+
+3. For an existing installation, keep the allowlist and sync settings,
+   remove certificate and private_key and add this object inside the JSON
+   configuration. Replace the example hostname and email. Review the
+   [subscriber agreement](https://letsencrypt.org/repository/) and set
+   agree_tos to true only if you accept. False prevents managed startup.
+
+```json
+"letsencrypt": {
+  "domain": "hibp.example.org",
+  "email": "admin@example.org",
+  "agree_tos": false,
+  "staging": true
+}
+```
+
+4. Test validation in staging before production. Staging certificates are
+   untrusted by normal clients. Check the journal for the certificate expiry.
+
+```sh
+systemctl daemon-reload
+systemctl enable lanhibp
+systemctl restart lanhibp
+journalctl -u lanhibp -f
+```
+
+5. After staging succeeds, set staging to false and restart lanhibp. Verify
+   the production endpoint from an allowed client with normal TLS checks.
+
+```sh
+curl --fail https://hibp.example.org:8443/v1/status
+```
+
+Production and staging certificates, account keys and Certbot logs live under
+/var/lib/lanhibp/letsencrypt and /var/lib/lanhibp/letsencrypt-staging
+respectively. Protect and preserve these when moving or rebuilding the
+filter database. No DNS credentials or additional cron jobs are required.
+Without a valid cached certificate the initial request blocks startup of
+HTTPS and the downloader. Failures retry hourly. The service checks for
+renewal every 12 hours using Certbot's --keep-until-expiring option. New
+TLS handshakes use the replacement certificate without restarting the
+service. Renewal errors leave the previous certificate loaded. Monitor
+the journal and certificate expiry, as clients will reject expired certificates.
+
+## Monitor progress
+
+Each startup records the running version in the systemd journal and, after acquiring the data lock, in progress.log. Check the same value in the `version` field of `GET /v1/status`.
+
+Follow the private progress log as root on Debian. No systemd or config
+changes are required for logging. If you override -data, the log follows
+that directory.
+
+```sh
+tail -F /var/lib/lanhibp/progress.log
+```
+
+Example entry during a scheduled refresh with all ranges unchanged:
+
+```text
+2026-12-24T12:00:00Z phase=refresh state=running progress=524288/1048576 (50.00%) rate=50.00 ranges/s payload=0.000 MiB/s eta=2h54m46s
+```
+
+Both initial and refresh sweeps log at start, every 30 seconds while active,
+and on pause, shutdown or completion. Times are UTC. A pause records the
+earliest retry time and completion records the next scheduled start. No
+periodic entries are written during idle time. Use journalctl -u lanhibp
+for error details.
+
+* Progress counts consecutive completed prefixes, including HTTP 304 checks.
+  Out-of-order results may cause short stalls followed by jumps.
+* Rate is the advance since the last sample divided by elapsed time.
+  Payload is the decoded HTTP 200 body volume per second, before filtering.
+  HTTP 304 contributes no payload. Network compression and headers are excluded.
+* ETA divides the remaining range count by the current rate. It is unknown
+  at startup, during pauses and when progress stalls. Restarting or resuming
+  resets the rate sample and retains the saved cursor.
+* Rotation keeps progress.log and progress.log.1, up to 5 MiB each.
+  Entries contain startup and sweep information. A log write failure is reported
+  in the systemd journal and does not stop downloads.
+
+## Updates and recovery
+
+systemd creates /var/lib/lanhibp for the unprivileged service. First start
+begins a complete sweep. Do not switch clients over until ready is true.
+Initial sync and scheduled refreshes each default to eight simultaneous
+range requests with an aggregate ceiling of 50 starts per second. HTTP/2
+may multiplex requests on one connection. The theoretical minimum for
+1,048,576 ranges is about 5 h 50 min per sweep. A short live test rechecked
+128 ranges in 2.63 seconds (48.7/s). All returned HTTP 304. Allow extra
+time for storage latency, changed filters, bandwidth and retries.
+The default schedule waits seven days after completion before starting again.
+
+| JSON setting | Default | Allowed | Scope |
+|---|---:|---:|---|
+| initial_concurrency | 8 | 1–32 | Simultaneous initial downloads and builds |
+| initial_requests_per_second | 50 | 1–100 | Aggregate initial request starts per second |
+| refresh_concurrency | 8 | 1–32 | Simultaneous scheduled range checks |
+| requests_per_second | 50 | 1–100 | Scheduled refresh request starts per second |
+| refresh_days | 7 | 1–365 | Wait after each complete sweep |
+
+Existing settings are honoured. Older installations with requests_per_second
+set to 5 will still take at least 58 hours. For the faster refresh, edit
+/etc/lanhibp/config.json and change requests_per_second to 50. The new
+refresh_concurrency defaults to 8 when omitted. Set it to 1 for serial
+updates. Keep the existing initial settings, TLS paths, allowlist and data.
+For application upgrades, follow the [production update procedure](UPDATING.md).
+
+[HIBP publishes no fixed
+Pwned Passwords rate limit](https://haveibeenpwned.com/API/v3#RateLimiting).
+The configured rates are ceilings. Both sweeps automatically share one
+adaptive rate. HTTP 429, HTTP 503 or a future Retry-After halves the current
+ceiling once per pause, down to one request per second. Simultaneous failures
+do not multiply the reduction. Each successful minute after resuming raises
+the rate by 10% (rounded down, minimum one request/s) up to 90% of the
+rate that triggered backoff. From there it adds one request/s every 30
+healthy minutes up to the configured limit. The reduced target survives
+restarts. Time spent paused or offline does not count towards recovery.
+See /v1/status for effective_limit_rps and journalctl -u lanhibp for changes.
+Local validation and storage errors still pause the job without reducing
+the target.
+
+Errors pause new requests across all workers with exponential backoff from one minute to 24
+hours. In-flight requests finish and the longest Retry-After date or delay
+is honoured. The progress cursor advances only over consecutive successes.
+Later ranges may be revalidated after a retry or restart. A persistent failure
+stops progress at that range. Check the journal and fix the cause.
+
+Ranges are validated, including Content-MD5 when provided. Each filter solves
+a banded linear system with 64-bit coefficient bands and 32-bit fingerprints.
+The service verifies every inserted key, then atomically replaces that prefix.
+ETags and conditional requests avoid rebuilding unchanged filters. Checksums
+detect damaged files. Lookups return 503 for a failed read. The next pass
+repairs that range. The cursor is checkpointed every 64 ranges, on backoff
+and on clean shutdown. A crash may repeat some requests. Keep state.json and
+the filters together if moving the service. Stop the service before moving
+data. To force a complete recheck, stop it, move state.json aside and start
+again. This disables checks until a full sweep completes. For a completely
+fresh rebuild move the entire state directory aside while stopped, ensuring
+space for both copies. Do not reuse the earlier PHP SQLite files.
+
+## Source build and tests
+
+Use Go 1.24 or newer in the source folder. The release includes source in src/.
+On Debian use golang-go and build-essential for race testing.
+
+```sh
+go vet ./...
+go test ./...
+go test -race ./...
+CGO_ENABLED=0 go build -trimpath -o lanhibp .
+LANHIBP_LOAD=1 go test -count=1 -v -run '^TestLoad$'
+LANHIBP_LIVE=1 go test -count=1 -v -run '^TestLive$'
+```
+
+The last two optional tests bind a loopback TLS port and download 32 public
+prefixes respectively. Both use temporary storage.
+
+To download and then recheck 128 live ranges concurrently in a temporary
+directory, run `LANHIBP_PARALLEL_LIVE=1 go test -count=1 -v -run '^TestParallelLive$'`.

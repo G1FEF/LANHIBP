@@ -1,0 +1,233 @@
+package main
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"mime"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+)
+
+const version = "1.4.0"
+
+type config struct {
+	ACME           *letsEncrypt `json:"letsencrypt"`
+	Listen         string       `json:"listen"`
+	Allow          []string     `json:"allow"`
+	Cert           string       `json:"certificate"`
+	Key            string       `json:"private_key"`
+	InitialWorkers int          `json:"initial_concurrency"`
+	InitialRate    int          `json:"initial_requests_per_second"`
+	RefreshWorkers int          `json:"refresh_concurrency"`
+	Rate           int          `json:"requests_per_second"`
+	Days           int          `json:"refresh_days"`
+}
+type acl []netip.Prefix
+
+func rules(entries []string) (acl, error) {
+	var a acl
+	for _, v := range entries {
+		if ip, e := netip.ParseAddr(v); e == nil && ip.Zone() == "" {
+			ip = ip.Unmap()
+			a = append(a, netip.PrefixFrom(ip, ip.BitLen()))
+			continue
+		}
+		p, e := netip.ParsePrefix(v)
+		if e != nil || p.Addr().Is4In6() {
+			return nil, errors.New("invalid allowlist address or CIDR: " + v)
+		}
+		a = append(a, p.Masked())
+	}
+	return a, nil
+}
+func (a acl) allows(remote string) bool {
+	peer, e := netip.ParseAddrPort(remote)
+	if e != nil {
+		return false
+	}
+	addr := peer.Addr().Unmap().WithZone("")
+	for _, p := range a {
+		if p.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+func (m *mirror) handler(a acl) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		send := func(code int, result any) { w.WriteHeader(code); json.NewEncoder(w).Encode(result) }
+		fail := func(code int, msg string) { send(code, map[string]string{"error": msg}) }
+		if !a.allows(r.RemoteAddr) {
+			fail(403, "forbidden")
+			return
+		}
+		if r.URL.RawQuery != "" {
+			fail(400, "query_not_allowed")
+			return
+		}
+		switch r.URL.Path {
+		case "/v1/status":
+			if r.Method != "GET" {
+				w.Header().Set("Allow", "GET")
+				fail(405, "method_not_allowed")
+				return
+			}
+			send(200, m.snapshot())
+		case "/v1/check":
+			if r.Method != "POST" {
+				w.Header().Set("Allow", "POST")
+				fail(405, "method_not_allowed")
+				return
+			}
+			typ, _, e := mime.ParseMediaType(r.Header.Get("Content-Type"))
+			if e != nil || typ != "text/plain" {
+				fail(415, "expected_text_plain")
+				return
+			}
+			b, e := io.ReadAll(io.LimitReader(r.Body, 41))
+			var k key
+			if e != nil || len(b) != 40 {
+				fail(400, "invalid_sha1")
+				return
+			}
+			if _, e = hex.Decode(k[:], b); e != nil {
+				fail(400, "invalid_sha1")
+				return
+			}
+			if m.status.Load().Completed.IsZero() {
+				fail(503, "initial_sync")
+				return
+			}
+			f, e := load(m.dir, k.prefix())
+			if e != nil {
+				fail(503, "range_unavailable")
+				return
+			}
+			send(200, map[string]bool{"possibly_pwned": f.has(k)})
+		default:
+			fail(404, "not_found")
+		}
+	})
+}
+
+func start(args []string, stdout io.Writer) error {
+	flags := flag.NewFlagSet("lanhibp", flag.ExitOnError)
+	update := flags.Bool("update", false, "request an immediate database refresh from the running service")
+	showStatus := flags.Bool("status", false, "print current local sync progress and exit")
+	showVersion := flags.Bool("version", false, "print the installed version and exit")
+	path := flags.String("config", "/etc/lanhibp/config.json", "JSON configuration")
+	dir := flags.String("data", "/var/lib/lanhibp", "private filter directory")
+	flags.Parse(args)
+	if *update {
+		if *showStatus || *showVersion {
+			return errors.New("--update cannot be combined with --version or --status")
+		}
+		return requestUpdate(*dir, stdout)
+	}
+	if *showVersion {
+		_, err := fmt.Fprintln(stdout, "lanhibp", version)
+		return err
+	}
+	if *showStatus {
+		return readStatus(*dir, stdout)
+	}
+	log.Printf("lanhibp starting version=%s", version)
+	in, e := os.Open(*path)
+	if e != nil {
+		return e
+	}
+	defer in.Close()
+	c := config{InitialWorkers: 8, InitialRate: 50, RefreshWorkers: 8, Rate: 50}
+	dec := json.NewDecoder(in)
+	dec.DisallowUnknownFields()
+	if e = dec.Decode(&c); e != nil {
+		return e
+	}
+	if dec.Decode(new(any)) != io.EOF || c.InitialWorkers < 1 || c.InitialWorkers > 32 || c.InitialRate < 1 || c.InitialRate > 100 || c.RefreshWorkers < 1 || c.RefreshWorkers > 32 || c.Rate < 1 || c.Rate > 100 || c.Days < 1 || c.Days > 365 || c.Listen == "" {
+		return errors.New("invalid configuration")
+	}
+	a, e := rules(c.Allow)
+	if e != nil {
+		return e
+	}
+	if e = os.MkdirAll(*dir, 0700); e != nil {
+		return e
+	}
+	lock, e := os.OpenFile(filepath.Join(*dir, "lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if e != nil {
+		return e
+	}
+	defer lock.Close()
+	if e = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); e != nil {
+		return e
+	}
+	logStartup(*dir)
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.MaxIdleConnsPerHost = max(c.InitialWorkers, c.RefreshWorkers)
+	transport.MaxConnsPerHost = max(c.InitialWorkers, c.RefreshWorkers)
+	m := mirror{dir: *dir, manual: make(chan chan error), initialRate: c.InitialRate, refreshRate: c.Rate, client: &http.Client{Transport: transport, Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	if e = m.restore(); e != nil {
+		return e
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	tlsConfig, e := setupTLS(ctx, c, *dir)
+	if e != nil {
+		return e
+	}
+	l, e := net.Listen("tcp", c.Listen)
+	if e != nil {
+		return e
+	}
+	local, err := m.listenLocal("status.sock")
+	if err != nil {
+		log.Printf("local status unavailable: %v", err)
+	} else {
+		defer local.Close()
+		go m.serveStatus(local)
+	}
+	control, err := m.listenLocal("update.sock")
+	if err != nil {
+		log.Printf("manual update unavailable: %v", err)
+	} else {
+		defer control.Close()
+		go m.serveUpdates(ctx, control)
+	}
+	srv := http.Server{Handler: m.handler(a), TLSConfig: tlsConfig,
+		ReadTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192}
+
+	done := make(chan error, 1)
+	go func() { done <- m.run(ctx, c) }()
+	web := make(chan error, 1)
+	go func() { web <- srv.ServeTLS(l, "", "") }()
+	log.Printf("listening on %s", l.Addr())
+	select {
+	case e = <-web:
+		cancel()
+		return errors.Join(e, <-done)
+	case e = <-done:
+		stop, release := context.WithTimeout(context.Background(), 10*time.Second)
+		defer release()
+		return errors.Join(e, srv.Shutdown(stop))
+	}
+}
+func main() {
+	if e := start(os.Args[1:], os.Stdout); e != nil {
+		log.Fatal(e)
+	}
+}

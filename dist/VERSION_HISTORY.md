@@ -1,0 +1,64 @@
+# LAN HIBP version history
+
+Versions use **major.minor.bugfixes**. Increase the major number for incompatible
+changes, the minor number for backward-compatible features and the bugfix
+number for corrections. Reset the numbers to the right of the one changed.
+Record each release's creation date as YYYY-MM-DD, newest first. Include
+changes to configuration, stored data, deployment and rollback when applicable.
+
+## 1.4.0 — 2026-12-26
+
+- Add `lanhibp --update` to trigger a conditional refresh from the VM.
+  The running scheduler preserves the active sweep and upstream retry delays.
+
+**Upgrade from 1.3.0.** Replace the binary and restart the service to
+enable the local command. No configuration changes or filter rebuild
+are needed. See the [production update guide](UPDATING.md).
+
+## 1.3.0 — 2026-12-26
+
+- Add `lanhibp --status` for a live summary of initial downloads and
+  scheduled updates through a private local Unix socket.
+
+**Upgrade from 1.2.0.** Replace the executable and restart the service
+to enable the status socket. No configuration, systemd or data changes
+are required. See the [production update procedure](UPDATING.md).
+
+## 1.2.0 — 2026-12-26
+
+- Add `lanhibp --version` to print the installed version and exit before startup.
+
+**Upgrade from 1.1.0.** Replace the executable using the
+[production update procedure](UPDATING.md). Restart to run the new build.
+No configuration or data migration is required.
+
+## 1.1.0 — 2026-12-26
+
+- Return the running application version in `GET /v1/status`.
+- Record the version in the systemd journal and progress log at startup.
+- Include the version in the Debian release filename.
+
+**Upgrade from 1.0.0.** Replace the binary and restart the service using the
+[production update procedure](UPDATING.md). Existing configuration, filters,
+certificates and checkpoints remain compatible in both directions.
+
+## 1.0.0 — 2026-12-26
+
+First numbered release of the Go service. This entry groups the features
+developed before version tracking began.
+
+- Serve SHA-1 membership checks via HTTPS using 32-bit Ribbon filters.
+  Restrict access by IPv4 and IPv6 address or subnet.
+- Download and refresh HIBP ranges concurrently with ETags, adaptive pacing,
+  shared backoff and resumable checkpoints.
+- Report rates, progress and estimated time remaining in the rotating log
+  and at `GET /v1/status`.
+- Support manual TLS certificates and optional Let's Encrypt HTTP-01
+  issuance and renewal through Certbot.
+- Package Debian 13 AMD64 and ARM64 binaries, a systemd unit, source,
+  checksums and a Laravel verifier.
+
+**Upgrade from the preceding unnumbered Go build.** The executables are
+unchanged. If the installed binary matches the release binary, no restart
+is needed. No configuration change, filter rebuild or data migration is
+required for this release. See the [production update guide](UPDATING.md).

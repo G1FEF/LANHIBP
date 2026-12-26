@@ -1,0 +1,158 @@
+# LAN HIBP API v1
+
+Use HTTPS directly to the VM, for example https://hibp.lan.example:8443.
+Trust its CA and verify the hostname. TLS 1.2 or newer is required. Access
+is by connecting IPv4/IPv6 address only. There is no API key. Requests from
+a shared NAT address have the same access. Forwarding headers are ignored.
+No CORS or browser client is required. Make calls from application servers.
+
+Responses from the application are JSON with Cache-Control: no-store.
+Paths are case-sensitive, with no trailing slash. Send no query parameters.
+Do not send plaintext passwords, a database password verifier such as bcrypt,
+or a digest in a URL. A full SHA-1 digest is sensitive. Disable body logging,
+debug dumps, Telescope and APM request capture for this route on both ends.
+This API gives the LAN service more information than HIBP's prefix API.
+The service does not persist client queries or forward them upstream.
+
+## POST /v1/check
+
+Set Content-Type to text/plain. Send exactly 40 hexadecimal ASCII characters,
+upper or lower case, without quotes, spaces, newline or JSON wrapper.
+Compute SHA-1 over the same password bytes used by the application (usually
+UTF-8), without trimming, normalization, salt or extra newline. Continue using
+your normal strong password storage algorithm separately.
+
+Example using the public test value "password" after initial sync:
+
+```sh
+curl -sS -i -H 'Content-Type: text/plain' \
+  --data-binary '5baa61e4c9b93f3f0682250b6cf8331b7ee68fd8' \
+  https://hibp.lan.example:8443/v1/check
+```
+
+HTTP 200 returns one boolean.
+
+```json
+{"possibly_pwned":true}
+```
+
+* true means a probable match. Reject the proposed password. The expected
+  false positive probability for an absent key is 2^-32 (about 1 in 4.29
+  billion distinct absent inputs). Results are deterministic for a given
+  filter. Repeating the request does not independently verify a match.
+* false means absent from the locally indexed range. It says nothing about
+  newer leaks or password strength. Every inserted key is verified at build time.
+* Any other response, invalid JSON, missing/non-boolean field, timeout or TLS
+  failure is an unavailable check. Never convert these to a negative result.
+  Suggested client timeouts are one second to connect and three seconds total.
+  Both endpoints are read-only. Use bounded retries with backoff for transient
+  failures. Do not redirect requests or fall back to sending full hashes elsewhere.
+
+There is no /range route, count, threshold, padding, NTLM or batch lookup.
+The service does not impose a 100 requests/s client limit. The configured
+rate applies only to the background HIBP downloader.
+
+## GET /v1/status
+
+Send no body. HTTP 200 means the status request succeeded even while downloading.
+
+```json
+{
+  "version": "1.4.0",
+  "next_prefix_index": 524288,
+  "percent_complete": 50,
+  "effective_limit_rps": 50,
+  "ranges_per_second": 50,
+  "download_mib_per_second": 3.85,
+  "eta_seconds": 10486,
+  "last_completed": "0001-01-01T00:00:00Z",
+  "resume_at": "0001-01-01T00:00:00Z",
+  "consecutive_failures": 0,
+  "ready": false,
+  "total_prefixes": 1048576
+}
+```
+
+* version is the running service version as a major.minor.bugfixes string. The API path remains /v1. Builds before 1.1.0 omit this field.
+* percent_complete is the current sweep percentage, truncated to two decimal
+  places. Between completed sweeps it stays at 100 while the cursor is reset.
+* effective_limit_rps is the aggregate ceiling for the current or next
+  sweep, including adaptive backoff. While paused it shows the rate for
+  resumption. Optional adaptive_target_rps and adaptive_guard_rps show
+  the saved target and the threshold for slower recovery. A lower configured
+  ceiling always wins.
+* ranges_per_second counts consecutive prefixes checked per second, including
+  unchanged HTTP 304 responses. download_mib_per_second is decoded HTTP 200
+  payload throughput, excluding headers. Both use the latest 30-second log
+  interval and show zero on startup, during backoff and between sweeps.
+* eta_seconds is the remaining range count divided by the latest rate,
+  rounded up. It is null until a sample is available, when progress stalls
+  or during a retry delay. It is zero after completion until the next sweep.
+* ready becomes true after the first successful sweep. It stays true during
+  refreshes and outages. It is not a per-file integrity or freshness check.
+* next_prefix_index is a zero-based decimal cursor. Divide by total_prefixes
+  for progress. It advances only over consecutive completed ranges, so it may jump when a slower request finishes. It resets to zero on completion.
+* last_completed is the UTC completion time of the last entire sweep.
+* resume_at is the earliest next scheduled sweep or retry time. Both timestamps
+  are RFC 3339. Year 0001 means never completed or no scheduled wait respectively.
+* Optional retry_until is an upstream retry deadline in UTC. The local --update command honours it even when the next scheduled refresh falls later.
+* consecutive_failures resets on the next successful range. Alert on repeated
+  failures, stalled cursor during a sweep and stale last_completed. The data
+  can remain in service indefinitely during outages. Each prefix was last checked
+  at some point during the current or previous sweep.
+
+## Errors
+
+Example body: `{"error":"initial_sync"}`. Protocol errors before the handler,
+including TLS failures, may have no JSON body.
+
+| HTTP | error | Client action |
+|---|---|---|
+| 400 | invalid_sha1 | Check digest length, characters and body format |
+| 400 | query_not_allowed | Remove query parameters |
+| 403 | forbidden | Check actual source address and allowlist |
+| 404 | not_found | Check version and path |
+| 405 | method_not_allowed | Use the method in the Allow header |
+| 415 | expected_text_plain | Correct Content-Type |
+| 503 | initial_sync | Wait for ready before switching applications |
+| 503 | range_unavailable | Check disk, permissions and integrity. Next pass fetches damaged or missing ranges unconditionally |
+
+## Laravel integration (tested with a local Laravel 13 vendor tree)
+
+Copy laravel/LanPwnedVerifier.php to app/Services/LanPwnedVerifier.php.
+In config/services.php add this entry inside the returned array:
+
+```php
+'lanhibp' => ['url' => env('LANHIBP_URL')],
+```
+
+Set this in .env, using a hostname in the certificate:
+
+```dotenv
+LANHIBP_URL=https://hibp.lan.example:8443
+```
+
+Register in App\Providers\AppServiceProvider::register():
+
+```php
+$this->app->singleton(
+    \Illuminate\Contracts\Validation\UncompromisedVerifier::class,
+    \App\Services\LanPwnedVerifier::class
+);
+```
+
+Rebuild cached configuration and restart long-running workers after deployment.
+The existing Password::min(12)->uncompromised() validation rule can remain.
+The adapter returns true for an absent digest and false for a probable match.
+A nonzero threshold throws LogicException because counts cannot be recovered.
+Audit custom clients and direct calls to api.pwnedpasswords.com separately.
+For example, search app, config and routes for "uncompromised", "pwnedpasswords"
+and "UncompromisedVerifier". Existing login checks may have a different outage
+policy. This example blocks password changes with HTTP 503 on service failure.
+Review that choice before enabling it on login or other critical paths.
+
+To exercise the adapter with mocked HTTP responses without booting the application:
+
+```sh
+php laravel/check.php /path/to/laravel/vendor
+```

@@ -1,0 +1,111 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+type statusReport struct {
+	progress
+	metrics
+	Version string `json:"version"`
+	Ready   bool   `json:"ready"`
+	Total   int    `json:"total_prefixes"`
+}
+
+func (m *mirror) snapshot() statusReport {
+	s := *m.status.Load()
+	return statusReport{s, m.metrics(s), version, !s.Completed.IsZero(), total}
+}
+
+// Only called with the exclusive data lock held. A crash can leave a socket
+// behind. Never remove a regular file or symlink at this path.
+func (m *mirror) listenLocal(name string) (net.Listener, error) {
+	path := filepath.Join(m.dir, name)
+	if info, err := os.Lstat(path); err == nil {
+		if info.Mode()&os.ModeSocket == 0 {
+			return nil, fmt.Errorf("%s is not a socket", path)
+		}
+		if err = os.Remove(path); err != nil {
+			return nil, err
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		return nil, err
+	}
+	if err = os.Chmod(path, 0600); err != nil {
+		l.Close()
+		return nil, err
+	}
+	return l, nil
+}
+
+// Send one snapshot per connection. The local socket accepts no commands.
+func (m *mirror) serveStatus(l net.Listener) {
+	for {
+		conn, err := l.Accept()
+		if err != nil {
+			if !errors.Is(err, net.ErrClosed) {
+				log.Printf("local status listener: %v", err)
+			}
+			return
+		}
+		conn.SetWriteDeadline(time.Now().Add(time.Second))
+		json.NewEncoder(conn).Encode(m.snapshot())
+		conn.Close()
+	}
+}
+
+func readStatus(dir string, out io.Writer) error {
+	conn, err := net.DialTimeout("unix", filepath.Join(dir, "status.sock"), 2*time.Second)
+	if errors.Is(err, os.ErrPermission) {
+		return errors.New("status access denied; run as root or the lanhibp service user")
+	}
+	if err != nil {
+		return fmt.Errorf("live status unavailable; check that lanhibp 1.3.0 or later is running and --data is correct: %w", err)
+	}
+	defer conn.Close()
+	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var s statusReport
+	if err = json.NewDecoder(io.LimitReader(conn, 16384)).Decode(&s); err != nil {
+		return fmt.Errorf("reading local status: %w", err)
+	}
+	return s.print(out)
+}
+
+func (s statusReport) print(out io.Writer) error {
+	phase, ready := "Initial download", "no"
+	last := "never"
+	if s.Ready {
+		phase, ready = "Refresh", "yes"
+		last = s.Completed.UTC().Format(time.RFC3339)
+	}
+	count := s.Next
+	schedule := ""
+	if !s.Resume.IsZero() || s.Failures > 0 {
+		if s.Ready && s.Next == 0 && s.Failures == 0 {
+			phase = "Idle between refreshes"
+			count = s.Total
+			schedule = "Next refresh:  " + s.Resume.UTC().Format(time.RFC3339) + "\n"
+		} else {
+			phase += " (paused)"
+			schedule = fmt.Sprintf("Retry after:   %s\nFailures:      %d\n", s.Resume.UTC().Format(time.RFC3339), s.Failures)
+		}
+	}
+	eta := "unknown"
+	if s.ETA != nil {
+		eta = (time.Duration(*s.ETA) * time.Second).String()
+	}
+	_, err := fmt.Fprintf(out, "lanhibp %s\nSync:          %s\nReady:         %s\nProgress:      %.2f%% (%d/%d ranges)\nRate:          %.2f ranges/s (limit %d/s)\nDownload:      %.3f MiB/s\nRemaining:     %s\nLast complete: %s\n%s", s.Version, phase, ready, s.Percent, count, s.Total, s.Rate, s.Limit, s.Payload, eta, last, schedule)
+	return err
+}

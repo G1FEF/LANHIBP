@@ -1,0 +1,31 @@
+[Unit]
+Description=LAN Pwned Passwords Ribbon mirror
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=lanhibp
+Group=lanhibp
+StateDirectory=lanhibp
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/local/bin/lanhibp -config /etc/lanhibp/config.json -data /var/lib/lanhibp
+Restart=on-failure
+RestartSec=30s
+TimeoutStopSec=30s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

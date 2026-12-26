@@ -1,0 +1,11 @@
+{
+  "listen": ":8443",
+  "allow": ["127.0.0.1", "::1"],
+  "certificate": "/etc/lanhibp/fullchain.pem",
+  "private_key": "/etc/lanhibp/key.pem",
+  "initial_concurrency": 8,
+  "initial_requests_per_second": 50,
+  "refresh_concurrency": 8,
+  "requests_per_second": 50,
+  "refresh_days": 7
+}

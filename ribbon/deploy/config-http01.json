@@ -1,0 +1,18 @@
+{
+  "listen": ":8443",
+  "allow": [
+    "127.0.0.1",
+    "::1"
+  ],
+  "initial_concurrency": 8,
+  "initial_requests_per_second": 50,
+  "refresh_concurrency": 8,
+  "requests_per_second": 50,
+  "refresh_days": 7,
+  "letsencrypt": {
+    "domain": "hibp.example.org",
+    "email": "admin@example.org",
+    "agree_tos": false,
+    "staging": true
+  }
+}
