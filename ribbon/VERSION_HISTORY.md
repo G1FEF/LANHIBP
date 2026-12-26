@@ -6,6 +6,14 @@ number for corrections. Reset the numbers to the right of the one changed.
 Record each release's creation date as YYYY-MM-DD, newest first. Include
 changes to configuration, stored data, deployment and rollback when applicable.
 
+## 1.7.0 — 2026-12-26
+
+- Add `--help` and `-h` with command descriptions and default paths.
+- Document the database layout and how to check the service data path.
+
+**Upgrade from 1.6.0.** Run `sudo /usr/local/bin/lanhibp --upgrade`.
+No configuration or data changes are required.
+
 ## 1.6.0 — 2026-12-26
 
 - Add `lanhibp --check-upgrade` to compare the local application version

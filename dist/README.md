@@ -25,6 +25,29 @@ cron, reverse proxy, HIBP key or external Go modules are needed on the VM.
   3.33 ms. This does not measure Debian VM, LAN, TLS handshake or cold HDD
   performance. Validate latency with your actual clients before cutover.
 
+## Command-line help
+
+Run `/usr/local/bin/lanhibp --help` or `lanhibp -h` to list the installed
+version, available commands, options and default paths. Help exits without
+reading the service configuration or contacting GitHub.
+
+## Database storage
+
+The standard Debian service uses `/var/lib/lanhibp/`. Each SHA-1 prefix has
+a binary Ribbon filter file. A full sweep produces 1,048,576 files in
+4,096 subdirectories, for example `/var/lib/lanhibp/ABC/ABCDE.r32`.
+The file `state.json` records sync progress. The directory also contains
+`progress.log`, local sockets and, if enabled, managed TLS certificates.
+
+Check the active service command for a custom `--data` or `-data` path.
+The second command measures the entire default directory and may take a
+while on a full mirror.
+
+```sh
+systemctl show lanhibp --property=ExecStart
+sudo du -sh /var/lib/lanhibp
+```
+
 ## Check the installed version
 
 ```sh

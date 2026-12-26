@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const version = "1.6.0"
+const version = "1.7.0"
 
 type config struct {
 	ACME           *letsEncrypt `json:"letsencrypt"`
@@ -127,14 +127,20 @@ func (m *mirror) handler(a acl) http.Handler {
 
 func start(args []string, stdout io.Writer) error {
 	flags := flag.NewFlagSet("lanhibp", flag.ExitOnError)
-	checkUpgrade := flags.Bool("check-upgrade", false, "check GitHub for a newer version without installing it")
-	upgrade := flags.Bool("upgrade", false, "install a newer LANHIBP binary from GitHub and restart the service")
-	update := flags.Bool("update", false, "request an immediate database refresh from the running service")
-	showStatus := flags.Bool("status", false, "print current local sync progress and exit")
-	showVersion := flags.Bool("version", false, "print the installed version and exit")
-	path := flags.String("config", "/etc/lanhibp/config.json", "JSON configuration")
-	dir := flags.String("data", "/var/lib/lanhibp", "private filter directory")
+	help := flags.Bool("help", false, "Show this help and exit.")
+	flags.BoolVar(help, "h", false, "Alias for --help.")
+	checkUpgrade := flags.Bool("check-upgrade", false, "Check GitHub for a newer version without installing it.")
+	upgrade := flags.Bool("upgrade", false, "Install a newer build from GitHub and restart the service (root).")
+	update := flags.Bool("update", false, "Ask the running service to refresh the password database now.")
+	showStatus := flags.Bool("status", false, "Show live sync progress, download rate and time remaining.")
+	showVersion := flags.Bool("version", false, "Print the installed version and exit.")
+	path := flags.String("config", "/etc/lanhibp/config.json", "Read service settings from this JSON `file`.")
+	dir := flags.String("data", "/var/lib/lanhibp", "Use this `directory` for database filters, state, logs and sockets.")
+	flags.Usage = func() { printHelp(flags, flags.Output()) }
 	flags.Parse(args)
+	if *help {
+		return printHelp(flags, stdout)
+	}
 	if *checkUpgrade {
 		if *upgrade || *update || *showStatus || *showVersion || flags.NArg() != 0 {
 			return errors.New("use --check-upgrade alone")
