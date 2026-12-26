@@ -32,6 +32,7 @@ type progress struct {
 	Failures  int       `json:"consecutive_failures"`
 }
 type mirror struct {
+	started                  time.Time
 	matches, misses          atomic.Uint64
 	width                    int
 	db                       inventory

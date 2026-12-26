@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -16,19 +17,30 @@ type statusReport struct {
 	databaseStats
 	progress
 	metrics
-	Lookups uint64 `json:"total_lookups"`
-	Matches uint64 `json:"positive_matches"`
-	Version string `json:"version"`
-	Ready   bool   `json:"ready"`
-	Total   int    `json:"total_prefixes"`
+	Uptime       int64   `json:"uptime_seconds"`
+	MatchPercent float64 `json:"positive_match_percentage"`
+	Lookups      uint64  `json:"total_lookups"`
+	Matches      uint64  `json:"positive_matches"`
+	Version      string  `json:"version"`
+	Ready        bool    `json:"ready"`
+	Total        int     `json:"total_prefixes"`
 }
 
 func (m *mirror) snapshot() statusReport {
 	s := *m.status.Load()
 	s.FilterBits = m.filterBits()
 	hits := m.matches.Load()
+	lookups := hits + m.misses.Load()
+	var percent float64
+	if lookups > 0 {
+		percent = math.Round(10000*float64(hits)/float64(lookups)) / 100
+	}
+	var uptime int64
+	if !m.started.IsZero() {
+		uptime = int64(time.Since(m.started) / time.Second)
+	}
 	return statusReport{databaseStats: m.database(), progress: s, metrics: m.metrics(s),
-		Lookups: hits + m.misses.Load(), Matches: hits, Version: version, Ready: !s.Completed.IsZero(), Total: total}
+		Uptime: uptime, MatchPercent: percent, Lookups: lookups, Matches: hits, Version: version, Ready: !s.Completed.IsZero(), Total: total}
 }
 
 // Only called with the exclusive data lock held. A crash can leave a socket
@@ -140,6 +152,6 @@ func (s statusReport) print(out io.Writer) error {
 		width += fmt.Sprintf(" (%d ranges awaiting conversion)", s.Pending)
 	}
 	db := scan + fmt.Sprintf("Database:      %.3f GiB (%d bytes)%s\nHashes:        %d%s\nFilter target: %s\n", float64(s.Bytes)/(1<<30), s.Bytes, note, s.Hashes, note, width)
-	_, err := fmt.Fprintf(out, "lanhibp %s\nSync:          %s\nReady:         %s\nLookups since start:  %d\nPositive matches:     %d\n%sProgress:      %.2f%% (%d/%d ranges)\nRate:          %.2f ranges/s (limit %d/s)\nDownload:      %.3f MiB/s\nRemaining:     %s\nLast complete: %s\n%s", s.Version, phase, ready, s.Lookups, s.Matches, db, s.Percent, count, s.Total, s.Rate, s.Limit, s.Payload, eta, last, schedule)
+	_, err := fmt.Fprintf(out, "lanhibp %s\nUptime:        %s\nSync:          %s\nReady:         %s\nLookups since start:  %d\nPositive matches:     %d (%.2f%%)\n%sProgress:      %.2f%% (%d/%d ranges)\nRate:          %.2f ranges/s (limit %d/s)\nDownload:      %.3f MiB/s\nRemaining:     %s\nLast complete: %s\n%s", s.Version, time.Duration(s.Uptime)*time.Second, phase, ready, s.Lookups, s.Matches, s.MatchPercent, db, s.Percent, count, s.Total, s.Rate, s.Limit, s.Payload, eta, last, schedule)
 	return err
 }

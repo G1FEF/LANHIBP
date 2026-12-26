@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const version = "1.12.0"
+const version = "1.13.0"
 
 type config struct {
 	FilterBits     int          `json:"filter_bits"`
@@ -133,6 +133,7 @@ func (m *mirror) handler(a acl) http.Handler {
 }
 
 func start(args []string, stdout io.Writer) error {
+	started := time.Now()
 	flags := flag.NewFlagSet("lanhibp", flag.ExitOnError)
 	help := flags.Bool("help", false, "Show this help and exit.")
 	flags.BoolVar(help, "h", false, "Alias for --help.")
@@ -210,7 +211,7 @@ func start(args []string, stdout io.Writer) error {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.MaxIdleConnsPerHost = max(c.InitialWorkers, c.RefreshWorkers)
 	transport.MaxConnsPerHost = max(c.InitialWorkers, c.RefreshWorkers)
-	m := mirror{dir: *dir, width: c.FilterBits, manual: make(chan chan error), initialRate: c.InitialRate, refreshRate: c.Rate, client: &http.Client{Transport: transport, Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	m := mirror{started: started, dir: *dir, width: c.FilterBits, manual: make(chan chan error), initialRate: c.InitialRate, refreshRate: c.Rate, client: &http.Client{Transport: transport, Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	m.db.stats.Scanning = true
 	if e = m.restore(); e != nil {
 		return e

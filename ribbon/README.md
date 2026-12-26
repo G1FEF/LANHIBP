@@ -138,6 +138,10 @@ left. Rates use the latest 30-second sample. The ETA is unknown until
 progress is measurable or while paused. Idle and paused reports include
 the next scheduled refresh or retry time in UTC.
 
+Both status views show service uptime and the percentage of completed lookups
+that returned a positive match. The percentage is zero before the first lookup
+and rounded to two decimal places. Uptime starts with the service process.
+
 Both status views count successful password lookups and positive filter
 matches since service startup. Each repeat lookup counts separately.
 Refreshes leave the counters intact. A service restart, including one
