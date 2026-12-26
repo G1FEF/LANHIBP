@@ -138,6 +138,11 @@ left. Rates use the latest 30-second sample. The ETA is unknown until
 progress is measurable or while paused. Idle and paused reports include
 the next scheduled refresh or retry time in UTC.
 
+Both status views count successful password lookups and positive filter
+matches since service startup. Each repeat lookup counts separately.
+Refreshes leave the counters intact. A service restart, including one
+during an upgrade, resets both to zero. Only aggregate counts are retained.
+
 The CLI reads the same live snapshot as GET /v1/status through a private
 status-only Unix socket at /var/lib/lanhibp/status.sock. If your service
 uses a custom data directory, pass the same `--data /path` to the command.

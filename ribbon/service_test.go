@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -98,6 +100,66 @@ func TestAPI(t *testing.T) {
 		t.Fatal(e)
 	}
 	post("[::1]:1", k, 503, "range_unavailable")
+	for range 2 {
+		req := httptest.NewRequest("GET", "/v1/status", nil)
+		req.RemoteAddr = "[::1]:1"
+		w := httptest.NewRecorder()
+		m.handler(a).ServeHTTP(w, req)
+		var obj map[string]any
+		if json.Unmarshal(w.Body.Bytes(), &obj) != nil || obj["total_lookups"] != 2.0 || obj["positive_matches"] != 1.0 {
+			t.Fatal(w.Body.String())
+		}
+	}
+}
+
+func TestConcurrentLookupCounters(t *testing.T) {
+	m := mirror{dir: t.TempDir()}
+	if err := m.checkpoint(progress{Completed: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	f, err := build(sample(0, 10), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = m.publish(f); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := rules([]string{"127.0.0.1"})
+	handler := m.handler(a)
+	var wg sync.WaitGroup
+	for i := range 100 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r := httptest.NewRequest("POST", "/v1/check", strings.NewReader(fmt.Sprintf("%040x", i%4*10)))
+			r.Header.Set("Content-Type", "text/plain")
+			r.RemoteAddr = "127.0.0.1:1234"
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			if w.Code != 200 {
+				t.Errorf("status %d", w.Code)
+			}
+		}()
+	}
+	wg.Wait()
+	if err = m.checkpoint(progress{Completed: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	got := m.snapshot()
+	if got.Lookups != 100 || got.Matches != 25 {
+		t.Fatal(got)
+	}
+	var out strings.Builder
+	if err = got.print(&out); err != nil || !strings.Contains(out.String(), "Lookups since start:  100") || !strings.Contains(out.String(), "Positive matches:     25") {
+		t.Fatal(out.String(), err)
+	}
+	restarted := mirror{dir: m.dir}
+	if err = restarted.restore(); err != nil {
+		t.Fatal(err)
+	}
+	if got = restarted.snapshot(); got.Lookups != 0 || got.Matches != 0 {
+		t.Fatal(got)
+	}
 }
 
 type transport func(*http.Request) (*http.Response, error)

@@ -32,6 +32,7 @@ type progress struct {
 	Failures  int       `json:"consecutive_failures"`
 }
 type mirror struct {
+	matches, misses          atomic.Uint64
 	width                    int
 	db                       inventory
 	manual                   chan chan error

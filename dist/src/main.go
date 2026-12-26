@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const version = "1.11.0"
+const version = "1.12.0"
 
 type config struct {
 	FilterBits     int          `json:"filter_bits"`
@@ -119,7 +119,13 @@ func (m *mirror) handler(a acl) http.Handler {
 				fail(503, "range_unavailable")
 				return
 			}
-			send(200, map[string]bool{"possibly_pwned": f.has(k)})
+			matched := f.has(k)
+			if matched {
+				m.matches.Add(1)
+			} else {
+				m.misses.Add(1)
+			}
+			send(200, map[string]bool{"possibly_pwned": matched})
 		default:
 			fail(404, "not_found")
 		}

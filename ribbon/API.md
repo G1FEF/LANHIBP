@@ -58,7 +58,9 @@ Send no body. HTTP 200 means the status request succeeded even while downloading
 
 ```json
 {
-  "version": "1.11.0",
+  "version": "1.12.0",
+  "total_lookups": 12500,
+  "positive_matches": 342,
   "database_size_bytes": 6442450944,
   "total_hashes": 1038090240,
   "database_scanning": false,
@@ -85,6 +87,11 @@ Send no body. HTTP 200 means the status request succeeded even while downloading
 ```
 
 * version is the running service version as a major.minor.bugfixes string. The API path remains /v1. Builds before 1.1.0 omit this field.
+* total_lookups counts completed POST /v1/check decisions since the service
+  started. positive_matches counts the subset returning possibly_pwned=true,
+  including any filter false positives. Repeated checks count individually.
+  Rejected or unavailable checks, status requests and background work do
+  not count. Both counters reset on process restart.
 * database_size_bytes is the number of bytes allocated to filter files on
   disk, excluding directory metadata, TLS assets, logs and state.
 * total_hashes is the number of distinct SHA-1 digests represented by valid
