@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const version = "1.5.0"
+const version = "1.6.0"
 
 type config struct {
 	ACME           *letsEncrypt `json:"letsencrypt"`
@@ -127,6 +127,7 @@ func (m *mirror) handler(a acl) http.Handler {
 
 func start(args []string, stdout io.Writer) error {
 	flags := flag.NewFlagSet("lanhibp", flag.ExitOnError)
+	checkUpgrade := flags.Bool("check-upgrade", false, "check GitHub for a newer version without installing it")
 	upgrade := flags.Bool("upgrade", false, "install a newer LANHIBP binary from GitHub and restart the service")
 	update := flags.Bool("update", false, "request an immediate database refresh from the running service")
 	showStatus := flags.Bool("status", false, "print current local sync progress and exit")
@@ -134,6 +135,12 @@ func start(args []string, stdout io.Writer) error {
 	path := flags.String("config", "/etc/lanhibp/config.json", "JSON configuration")
 	dir := flags.String("data", "/var/lib/lanhibp", "private filter directory")
 	flags.Parse(args)
+	if *checkUpgrade {
+		if *upgrade || *update || *showStatus || *showVersion || flags.NArg() != 0 {
+			return errors.New("use --check-upgrade alone")
+		}
+		return releaseSource(fetchGitHub).checkUpgrade(stdout)
+	}
 	if *upgrade {
 		if *update || *showStatus || *showVersion || flags.NArg() != 0 {
 			return errors.New("use --upgrade alone, optionally with --data")

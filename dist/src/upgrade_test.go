@@ -101,3 +101,44 @@ func TestGitHubDownload(t *testing.T) {
 		t.Log(arch, len(b))
 	}
 }
+
+func TestCheckUpgradeMetadataOnly(t *testing.T) {
+	sha := strings.Repeat("a", 40)
+	for _, tc := range []struct{ remote, message string }{
+		{"999.0.0", "Upgrade available:"}, {version, "No newer version"}, {"1.0.0", "No newer version"}, {"invalid", ""},
+	} {
+		t.Run(tc.remote, func(t *testing.T) {
+			var out strings.Builder
+			src := releaseSource(func(path string, limit int64) ([]byte, error) {
+				switch path {
+				case "/commits/main":
+					return []byte(`{"sha":"` + sha + `"}`), nil
+				case "/contents/dist/VERSION_HISTORY.md?ref=" + sha:
+					return []byte("## " + tc.remote + " — example"), nil
+				default:
+					t.Fatalf("unexpected download %s", path)
+					return nil, nil
+				}
+			})
+			err := src.checkUpgrade(&out)
+			if tc.message == "" {
+				if err == nil || out.Len() != 0 {
+					t.Fatal("bad release accepted")
+				}
+				return
+			}
+			if err != nil || !strings.Contains(out.String(), tc.message) || !strings.Contains(out.String(), version) || !strings.Contains(out.String(), tc.remote) {
+				t.Fatal(err, out.String())
+			}
+		})
+	}
+}
+
+func TestCheckUpgradeRejectsOtherCommands(t *testing.T) {
+	for _, other := range []string{"--upgrade", "--update", "--status", "--version"} {
+		var out strings.Builder
+		if err := start([]string{other, "--check-upgrade"}, &out); err == nil || !strings.Contains(err.Error(), "use --check-upgrade alone") {
+			t.Fatal(other, err)
+		}
+	}
+}

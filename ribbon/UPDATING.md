@@ -16,6 +16,23 @@ This reports the executable on disk. The running service may still use
 a previous build until restarted. Versions before 1.2.0 do not recognise
 the flag. Use the binary comparison below for those installations.
 
+## Check GitHub without installing
+
+From version 1.6.0 run the following as a normal user on the VM:
+
+```bash
+/usr/local/bin/lanhibp --check-upgrade
+```
+
+This compares the invoked executable with the version listed on GitHub
+main. It reads only commit metadata and version history. It works with
+the service stopped and leaves the installation, database and systemd
+untouched. Exit status 0 means the check succeeded, whether or not a newer
+version exists. A failed check returns nonzero. Run `--upgrade` separately
+when you want to install the latest version.
+
+If you have 1.5.0, first install 1.6.0 using the next section.
+
 ## Upgrade from GitHub
 
 **Already running 1.5.0 or later?** Run these commands on the VM as root.
@@ -98,7 +115,7 @@ it instead of cloning. Substitute your release number if different.
 ```bash
 umask 077
 release=$(mktemp -d /root/lanhibp-release.XXXXXXXX)
-tar -xzf /root/lanhibp-debian13-1.5.0.tar.gz -C "$release"
+tar -xzf /root/lanhibp-debian13-1.6.0.tar.gz -C "$release"
 ```
 
 For either source, continue in the same shell. Stop if any command fails.
@@ -166,7 +183,7 @@ the prefix directories and any Let's Encrypt account and certificate files.
 
 ## 3. Stage the executable and restart
 
-For 1.5.0 keep the production config, allowlist, service unit and HTTP-01
+For 1.6.0 keep the production config, allowlist, service unit and HTTP-01
 drop-in as installed. No daemon reload is needed for a binary-only change.
 The commands stage the file on the destination filesystem and verify it
 before stopping the service. The old service can finish its checkpoint on
@@ -196,7 +213,7 @@ check_api
 tail -n 5 /var/lib/lanhibp/progress.log
 ```
 
-Check for `version=1.5.0` in the startup logs and `"version":"1.5.0"` in
+Check for `version=1.6.0` in the startup logs and `"version":"1.6.0"` in
 the status response. When rolling back to 1.0.0 use the binary comparison
 instead because that version predates these fields.
 

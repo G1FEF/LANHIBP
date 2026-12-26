@@ -140,23 +140,40 @@ func (src releaseSource) binary(r release, arch string) ([]byte, error) {
 	return b, nil
 }
 
-func upgradeService(dir string, out io.Writer) error {
-	src := releaseSource(fetchGitHub)
+func (src releaseSource) newer(out io.Writer) (release, bool, error) {
 	latest, err := src.latest()
 	if err != nil {
-		return err
+		return release{}, false, err
 	}
 	next, err := numbers(latest.number)
 	if err != nil {
-		return err
+		return release{}, false, err
 	}
 	current, err := numbers(version)
 	if err != nil {
-		return err
+		return release{}, false, err
 	}
 	if slices.Compare(next, current) <= 0 {
-		fmt.Fprintf(out, "lanhibp %s installed. No newer version on GitHub (%s).\n", version, latest.number)
-		return nil
+		_, err = fmt.Fprintf(out, "lanhibp %s installed. No newer version on GitHub (%s).\n", version, latest.number)
+		return latest, false, err
+	}
+	return latest, true, nil
+}
+
+func (src releaseSource) checkUpgrade(out io.Writer) error {
+	latest, available, err := src.newer(out)
+	if err != nil || !available {
+		return err
+	}
+	_, err = fmt.Fprintf(out, "Upgrade available: lanhibp %s installed, %s on GitHub.\n", version, latest.number)
+	return err
+}
+
+func upgradeService(dir string, out io.Writer) error {
+	src := releaseSource(fetchGitHub)
+	latest, available, err := src.newer(out)
+	if err != nil || !available {
+		return err
 	}
 	fmt.Fprintf(out, "Upgrading lanhibp %s to %s from G1FEF/LANHIBP at %s\n", version, latest.number, latest.commit)
 	if runtime.GOOS != "linux" || os.Geteuid() != 0 {

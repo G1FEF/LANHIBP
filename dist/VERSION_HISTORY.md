@@ -6,6 +6,15 @@ number for corrections. Reset the numbers to the right of the one changed.
 Record each release's creation date as YYYY-MM-DD, newest first. Include
 changes to configuration, stored data, deployment and rollback when applicable.
 
+## 1.6.0 — 2026-12-26
+
+- Add `lanhibp --check-upgrade` to compare the local application version
+  with GitHub without downloading a binary, installing it or restarting
+  the service. The check works without root access.
+
+**Upgrade from 1.5.0.** Run `sudo /usr/local/bin/lanhibp --upgrade`.
+No configuration or data changes are required.
+
 ## 1.5.0 — 2026-12-26
 
 - Add `--upgrade` to compare the installed version with GitHub main,
