@@ -112,6 +112,10 @@ func TestAPI(t *testing.T) {
 		if obj["lookups_per_second_60s"] != 2.0/60 || obj["peak_lookups_per_second"] == nil || obj["peak_lookups_per_second"].(float64) < 1 {
 			t.Fatal(w.Body.String())
 		}
+		peakAt, _ := obj["peak_lookups_per_second_at"].(string)
+		if at, err := time.Parse(time.RFC3339Nano, peakAt); err != nil || at.Before(m.started) || at.After(time.Now()) || !strings.HasSuffix(peakAt, "Z") {
+			t.Fatal(w.Body.String())
+		}
 		rate, ok := obj["average_lookups_per_second"].(float64)
 		seconds := obj["uptime_seconds"].(float64)
 		if !ok || rate > 2/seconds || rate < 2/(seconds+1) {
@@ -165,7 +169,7 @@ func TestConcurrentLookupCounters(t *testing.T) {
 	if err = restarted.restore(); err != nil {
 		t.Fatal(err)
 	}
-	if got = restarted.snapshot(); got.Lookups != 0 || got.Matches != 0 || got.MatchPercent != 0 || got.LookupsPerSecond != 0 || got.RecentRate != 0 || got.PeakRate != 0 {
+	if got = restarted.snapshot(); got.Lookups != 0 || got.Matches != 0 || got.MatchPercent != 0 || got.LookupsPerSecond != 0 || got.RecentRate != 0 || got.PeakRate != 0 || got.PeakAt != nil {
 		t.Fatal(got)
 	}
 }

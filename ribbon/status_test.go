@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -124,27 +125,37 @@ func TestRollingLookupRate(t *testing.T) {
 func TestPeakLookupRate(t *testing.T) {
 	m := mirror{started: time.Now().Add(-3 * time.Minute)}
 	m.status.Store(&progress{})
+	empty := m.snapshot()
+	data, err := json.Marshal(empty)
+	var out bytes.Buffer
+	if err != nil || !bytes.Contains(data, []byte(`"peak_lookups_per_second_at":null`)) || empty.print(&out) != nil || !strings.Contains(out.String(), "Peak recorded at:     never") {
+		t.Fatal(string(data), out.String(), err)
+	}
+	out.Reset()
+	start := time.Date(2026, 12, 26, 1, 0, 0, 0, time.FixedZone("UTC+1", 3600))
 	// Cross a whole-second boundary, then expire the first completion exactly.
 	for _, ms := range []int{900, 1000, 1100, 1900} {
-		m.lookups.recordAt(time.Duration(ms)*time.Millisecond, ms == 900)
+		m.lookups.recordAt(start, start.Add(time.Duration(ms)*time.Millisecond), ms == 900)
 	}
-	if m.lookups.peak != 3 || m.lookups.lastSecond != 3 {
+	if m.lookups.peak.PeakRate != 3 || m.lookups.lastSecond != 3 {
 		t.Fatal(m.lookups.peak, m.lookups.lastSecond)
 	}
+	if at := m.lookups.peak.PeakAt; at == nil || at.Format(time.RFC3339Nano) != "2026-12-26T00:00:01.1Z" {
+		t.Fatal(at)
+	}
 	// The peak survives a long gap and can be exceeded by a later burst.
-	m.lookups.recordAt(90*time.Second, false)
-	if m.lookups.peak != 3 || m.lookups.lastSecond != 1 {
+	m.lookups.recordAt(start, start.Add(90*time.Second), false)
+	if m.lookups.peak.PeakRate != 3 || m.lookups.lastSecond != 1 {
 		t.Fatal(m.lookups.peak, m.lookups.lastSecond)
 	}
 	for range 3 {
-		m.lookups.recordAt(90*time.Second, true)
+		m.lookups.recordAt(start, start.Add(90*time.Second), true)
 	}
 	s := m.snapshot()
 	if s.PeakRate != 4 || s.RecentRate != 0 || s.Lookups != 8 {
 		t.Fatal(s)
 	}
-	var out bytes.Buffer
-	if err := s.print(&out); err != nil || !strings.Contains(out.String(), "Peak lookups/s:       4") {
+	if err := s.print(&out); err != nil || !strings.Contains(out.String(), "Peak lookups/s:       4") || !strings.Contains(out.String(), "Peak recorded at:     2026-12-26T00:01:30Z") {
 		t.Fatal(out.String(), err)
 	}
 }

@@ -58,12 +58,13 @@ Send no body. HTTP 200 means the status request succeeded even while downloading
 
 ```json
 {
-  "version": "1.16.0",
+  "version": "1.17.0",
   "uptime_seconds": 90061,
   "total_lookups": 12500,
   "average_lookups_per_second": 0.1387948168463597,
   "lookups_per_second_60s": 1.25,
   "peak_lookups_per_second": 12,
+  "peak_lookups_per_second_at": "2026-12-26T10:15:30.123Z",
   "positive_matches": 342,
   "positive_match_percentage": 2.74,
   "database_size_bytes": 6442450944,
@@ -105,6 +106,10 @@ Send no body. HTTP 200 means the status request succeeded even while downloading
   in any rolling one-second window since startup. Each completion updates
   the window, excluding lookups exactly one second old. The peak starts at
   zero, survives idle periods and refreshes, and resets on service restart.
+* peak_lookups_per_second_at is the UTC timestamp (RFC 3339 with optional
+  fractional seconds) of the completion that first set the current peak.
+  Ties keep the earlier time. The field is null until the first completed
+  lookup after startup.
 * positive_match_percentage is 100 × positive_matches / total_lookups,
   rounded to two decimal places. It is zero before the first completed lookup.
 * total_lookups counts completed POST /v1/check decisions since the service

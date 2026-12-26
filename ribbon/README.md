@@ -152,7 +152,9 @@ during an upgrade, resets both to zero. The rolling rate
 and divides by 60. During the first minute it divides by actual uptime.
 `Peak lookups/s` shows the most completed lookups in any rolling one-second
 window since startup. Idle periods and database refreshes leave the peak
-intact. Restarting the service resets it to zero.
+intact. `Peak recorded at` shows the UTC date and time when the service
+first reached that peak. A restart resets the peak to zero and the time
+to `never` until the first completed lookup.
 The service tracks completion times in memory only and stores no hashes
 from requests.
 
