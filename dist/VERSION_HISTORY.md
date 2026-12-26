@@ -6,6 +6,15 @@ number for corrections. Reset the numbers to the right of the one changed.
 Record each release's creation date as YYYY-MM-DD, newest first. Include
 changes to configuration, stored data, deployment and rollback when applicable.
 
+## 1.19.0 — 2026-12-26
+
+- Show the connecting server’s IP address for the last completed lookup
+  and the last positive match in `--status` and `GET /v1/status`.
+  All clients with status access can see these addresses.
+
+**Upgrade from 1.18.0.** Run `sudo /usr/local/bin/lanhibp --upgrade`.
+No configuration or database changes are required.
+
 ## 1.18.0 — 2026-12-26
 
 - Show the UTC date and time of the last completed password lookup and

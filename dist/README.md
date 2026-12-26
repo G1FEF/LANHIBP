@@ -159,8 +159,11 @@ to `never` until the first completed lookup.
 positive or negative. `Last positive match` changes only on a positive
 result. Both show UTC or `never` until the corresponding event occurs
 after startup.
-The service tracks completion times in memory only and stores no hashes
-from requests.
+Each timestamp includes the connecting server’s IPv4 or IPv6 address.
+All clients allowed to read status can see these addresses. Behind a proxy
+or NAT, the address is the peer seen by LANHIBP. The service ignores
+forwarding headers, keeps these addresses and times in memory only and
+stores no hashes from requests.
 
 The CLI reads the same live snapshot as GET /v1/status through a private
 status-only Unix socket at /var/lib/lanhibp/status.sock. If your service

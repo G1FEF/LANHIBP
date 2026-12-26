@@ -58,7 +58,7 @@ Send no body. HTTP 200 means the status request succeeded even while downloading
 
 ```json
 {
-  "version": "1.18.0",
+  "version": "1.19.0",
   "uptime_seconds": 90061,
   "total_lookups": 12500,
   "average_lookups_per_second": 0.1387948168463597,
@@ -67,6 +67,8 @@ Send no body. HTTP 200 means the status request succeeded even while downloading
   "peak_lookups_per_second_at": "2026-12-26T10:15:30.123Z",
   "last_lookup_at": "2026-12-26T10:18:20.456Z",
   "last_positive_match_at": "2026-12-26T10:17:01.123Z",
+  "last_lookup_ip": "192.0.2.5",
+  "last_positive_match_ip": "2001:db8::1",
   "positive_matches": 342,
   "positive_match_percentage": 2.74,
   "database_size_bytes": 6442450944,
@@ -118,6 +120,11 @@ Send no body. HTTP 200 means the status request succeeded even while downloading
   that returned possibly_pwned=true. Both timestamps use UTC (RFC 3339
   with optional fractional seconds). Each is null until its first event
   after service startup. Failed requests and refreshes leave both unchanged.
+* last_lookup_ip and last_positive_match_ip identify the TCP peers for
+  last_lookup_at and last_positive_match_at respectively. Each is null
+  until its event occurs after startup, then an IPv4 or IPv6 string without
+  a port or zone. IPv4-mapped addresses use dotted IPv4 notation. Forwarding
+  headers are ignored. All clients with status access can see these IPs.
 * positive_match_percentage is 100 × positive_matches / total_lookups,
   rounded to two decimal places. It is zero before the first completed lookup.
 * total_lookups counts completed POST /v1/check decisions since the service

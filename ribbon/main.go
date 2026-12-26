@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const version = "1.18.0"
+const version = "1.19.0"
 
 type config struct {
 	FilterBits     int          `json:"filter_bits"`
@@ -53,18 +53,18 @@ func rules(entries []string) (acl, error) {
 	}
 	return a, nil
 }
-func (a acl) allows(remote string) bool {
+func (a acl) allowedPeer(remote string) netip.Addr {
 	peer, e := netip.ParseAddrPort(remote)
 	if e != nil {
-		return false
+		return netip.Addr{}
 	}
 	addr := peer.Addr().Unmap().WithZone("")
 	for _, p := range a {
 		if p.Contains(addr) {
-			return true
+			return addr
 		}
 	}
-	return false
+	return netip.Addr{}
 }
 func (m *mirror) handler(a acl) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -73,7 +73,8 @@ func (m *mirror) handler(a acl) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		send := func(code int, result any) { w.WriteHeader(code); json.NewEncoder(w).Encode(result) }
 		fail := func(code int, msg string) { send(code, map[string]string{"error": msg}) }
-		if !a.allows(r.RemoteAddr) {
+		peer := a.allowedPeer(r.RemoteAddr)
+		if !peer.IsValid() {
 			fail(403, "forbidden")
 			return
 		}
@@ -120,7 +121,7 @@ func (m *mirror) handler(a acl) http.Handler {
 				return
 			}
 			matched := f.has(k)
-			m.lookups.record(m.started, matched)
+			m.lookups.record(m.started, matched, peer)
 			send(200, map[string]bool{"possibly_pwned": matched})
 		default:
 			fail(404, "not_found")

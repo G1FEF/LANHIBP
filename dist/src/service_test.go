@@ -61,7 +61,7 @@ func TestAPI(t *testing.T) {
 		t.Fatal(e)
 	}
 	a, err := rules([]string{"10.2.0.0/25", "2001:db8::/65", "127.0.0.1", "::1"})
-	if err != nil || !a.allows("[::ffff:10.2.0.127]:1") || a.allows("10.2.0.128:1") || !a.allows("[2001:db8::1]:42") || a.allows("[2001:db8:0:0:8000::]:42") || acl(nil).allows("127.0.0.1:2") {
+	if err != nil || !a.allowedPeer("[::ffff:10.2.0.127]:1").IsValid() || a.allowedPeer("10.2.0.128:1").IsValid() || !a.allowedPeer("[2001:db8::1]:42").IsValid() || a.allowedPeer("[2001:db8:0:0:8000::]:42").IsValid() || acl(nil).allowedPeer("127.0.0.1:2").IsValid() {
 		t.Fatal("ACL")
 	}
 	if _, e := rules([]string{"::/130"}); e == nil {
@@ -89,12 +89,12 @@ func TestAPI(t *testing.T) {
 	if e := m.checkpoint(progress{Completed: time.Now()}); e != nil {
 		t.Fatal(e)
 	}
-	post("[::1]:1", k, 200, "true")
+	post("[2001:db8::1]:44321", k, 200, "true")
 	hit := m.snapshot()
 	if hit.LastLookupAt == nil || hit.LastPositiveMatchAt == nil || !hit.LastLookupAt.Equal(*hit.LastPositiveMatchAt) {
 		t.Fatal(hit)
 	}
-	post("[::1]:1", strings.Repeat("0", 34)+"ffffff", 200, "false")
+	post("[::ffff:10.2.0.127]:54321", strings.Repeat("0", 34)+"ffffff", 200, "false")
 	miss := m.snapshot()
 	if miss.LastLookupAt == nil || miss.LastLookupAt.Before(*hit.LastLookupAt) {
 		t.Fatal(miss)
@@ -118,6 +118,9 @@ func TestAPI(t *testing.T) {
 			t.Fatal(w.Body.String())
 		}
 		if obj["lookups_per_second_60s"] != 2.0/60 || obj["peak_lookups_per_second"] == nil || obj["peak_lookups_per_second"].(float64) < 1 {
+			t.Fatal(w.Body.String())
+		}
+		if obj["last_lookup_ip"] != "10.2.0.127" || obj["last_positive_match_ip"] != "2001:db8::1" {
 			t.Fatal(w.Body.String())
 		}
 		if obj["last_lookup_at"] != miss.LastLookupAt.Format(time.RFC3339Nano) || obj["last_positive_match_at"] != hit.LastPositiveMatchAt.Format(time.RFC3339Nano) {
@@ -180,7 +183,7 @@ func TestConcurrentLookupCounters(t *testing.T) {
 	if err = restarted.restore(); err != nil {
 		t.Fatal(err)
 	}
-	if got = restarted.snapshot(); got.Lookups != 0 || got.Matches != 0 || got.MatchPercent != 0 || got.LookupsPerSecond != 0 || got.RecentRate != 0 || got.PeakRate != 0 || got.PeakAt != nil || got.LastLookupAt != nil || got.LastPositiveMatchAt != nil {
+	if got = restarted.snapshot(); got.Lookups != 0 || got.Matches != 0 || got.MatchPercent != 0 || got.LookupsPerSecond != 0 || got.RecentRate != 0 || got.PeakRate != 0 || got.PeakAt != nil || got.LastLookupAt != nil || got.LastPositiveMatchAt != nil || got.LastLookupIP != nil || got.LastPositiveMatchIP != nil {
 		t.Fatal(got)
 	}
 }

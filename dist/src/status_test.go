@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,14 +47,14 @@ func TestLocalStatus(t *testing.T) {
 	verify(s, "Last lookup:          never", "Last positive match:  never")
 	start := time.Date(2026, 12, 26, 1, 0, 0, 0, time.FixedZone("UTC+1", 3600))
 	m.lookups.mu.Lock()
-	m.lookups.recordAt(start, start.Add(time.Second), false)
+	m.lookups.recordAt(start, start.Add(time.Second), false, netip.MustParseAddr("192.0.2.5"))
 	m.lookups.mu.Unlock()
 	verify(s, "Last lookup:          2026-12-26T00:00:01Z", "Last positive match:  never")
 	m.lookups.mu.Lock()
-	m.lookups.recordAt(start, start.Add(2*time.Second), true)
-	m.lookups.recordAt(start, start.Add(3*time.Second), false)
+	m.lookups.recordAt(start, start.Add(2*time.Second), true, netip.MustParseAddr("2001:db8::1"))
+	m.lookups.recordAt(start, start.Add(3*time.Second), false, netip.MustParseAddr("192.0.2.5"))
 	m.lookups.mu.Unlock()
-	verify(s, "Last lookup:          2026-12-26T00:00:03Z", "Last positive match:  2026-12-26T00:00:02Z")
+	verify(s, "Last lookup:          2026-12-26T00:00:03Z from 192.0.2.5", "Last positive match:  2026-12-26T00:00:02Z from 2001:db8::1")
 	m.sample.Store(&rates{50, 3.25})
 	verify(s, "lanhibp "+version, "1 (33.33%)", "Initial download", "50.00% (524288/1048576 ranges)", "50.00 ranges/s", "3.250 MiB/s", "2h54m46s")
 	s.Completed = time.Now().UTC()
@@ -122,7 +123,7 @@ func TestRollingLookupRate(t *testing.T) {
 	}
 	m := mirror{started: time.Now().Add(-10 * time.Second)}
 	m.status.Store(&progress{})
-	m.lookups.record(m.started, true)
+	m.lookups.record(m.started, true, netip.MustParseAddr("2001:db8::1"))
 	if s := m.snapshot(); s.RecentRate <= 0 || s.RecentRate != s.LookupsPerSecond {
 		t.Fatal(s)
 	}
@@ -138,6 +139,9 @@ func TestPeakLookupRate(t *testing.T) {
 	empty := m.snapshot()
 	data, err := json.Marshal(empty)
 	var out bytes.Buffer
+	if !bytes.Contains(data, []byte(`"last_lookup_ip":null`)) || !bytes.Contains(data, []byte(`"last_positive_match_ip":null`)) {
+		t.Fatal(string(data))
+	}
 	if !bytes.Contains(data, []byte(`"last_lookup_at":null`)) || !bytes.Contains(data, []byte(`"last_positive_match_at":null`)) {
 		t.Fatal(string(data))
 	}
@@ -148,7 +152,7 @@ func TestPeakLookupRate(t *testing.T) {
 	start := time.Date(2026, 12, 26, 1, 0, 0, 0, time.FixedZone("UTC+1", 3600))
 	// Cross a whole-second boundary, then expire the first completion exactly.
 	for _, ms := range []int{900, 1000, 1100, 1900} {
-		m.lookups.recordAt(start, start.Add(time.Duration(ms)*time.Millisecond), ms == 900)
+		m.lookups.recordAt(start, start.Add(time.Duration(ms)*time.Millisecond), ms == 900, netip.MustParseAddr("192.0.2.5"))
 	}
 	if m.lookups.events.PeakRate != 3 || m.lookups.lastSecond != 3 {
 		t.Fatal(m.lookups.events, m.lookups.lastSecond)
@@ -157,12 +161,12 @@ func TestPeakLookupRate(t *testing.T) {
 		t.Fatal(at)
 	}
 	// The peak survives a long gap and can be exceeded by a later burst.
-	m.lookups.recordAt(start, start.Add(90*time.Second), false)
+	m.lookups.recordAt(start, start.Add(90*time.Second), false, netip.MustParseAddr("192.0.2.5"))
 	if m.lookups.events.PeakRate != 3 || m.lookups.lastSecond != 1 {
 		t.Fatal(m.lookups.events, m.lookups.lastSecond)
 	}
 	for range 3 {
-		m.lookups.recordAt(start, start.Add(90*time.Second), true)
+		m.lookups.recordAt(start, start.Add(90*time.Second), true, netip.MustParseAddr("2001:db8::1"))
 	}
 	s := m.snapshot()
 	if s.PeakRate != 4 || s.RecentRate != 0 || s.Lookups != 8 {

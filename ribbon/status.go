@@ -8,6 +8,7 @@ import (
 	"log"
 	"math"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sync"
@@ -32,20 +33,21 @@ func (l *lookupStats) expire(elapsed time.Duration) {
 	}
 }
 
-func (l *lookupStats) record(started time.Time, matched bool) {
+func (l *lookupStats) record(started time.Time, matched bool, peer netip.Addr) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.recordAt(started, time.Now(), matched)
+	l.recordAt(started, time.Now(), matched, peer)
 }
 
 // Called under mu. A rolling peak can only increase on a completion.
-func (l *lookupStats) recordAt(started, now time.Time, matched bool) {
+func (l *lookupStats) recordAt(started, now time.Time, matched bool, peer netip.Addr) {
 	elapsed := now.Sub(started)
 	l.expire(elapsed)
 	l.recent = append(l.recent, elapsed)
 	l.lastSecond++
 	at := now.UTC()
 	l.events.LastLookupAt = &at
+	l.events.LastLookupIP = &peer
 	if l.lastSecond > l.events.PeakRate {
 		l.events.PeakRate = l.lastSecond
 		l.events.PeakAt = &at
@@ -54,6 +56,7 @@ func (l *lookupStats) recordAt(started, now time.Time, matched bool) {
 	if matched {
 		l.matches++
 		l.events.LastPositiveMatchAt = &at
+		l.events.LastPositiveMatchIP = &peer
 	}
 }
 
@@ -68,10 +71,12 @@ func (l *lookupStats) snapshot(started time.Time) (total, matches uint64, elapse
 }
 
 type lookupEvents struct {
-	LastLookupAt        *time.Time `json:"last_lookup_at"`
-	LastPositiveMatchAt *time.Time `json:"last_positive_match_at"`
-	PeakRate            int        `json:"peak_lookups_per_second"`
-	PeakAt              *time.Time `json:"peak_lookups_per_second_at"`
+	LastLookupIP        *netip.Addr `json:"last_lookup_ip"`
+	LastPositiveMatchIP *netip.Addr `json:"last_positive_match_ip"`
+	LastLookupAt        *time.Time  `json:"last_lookup_at"`
+	LastPositiveMatchAt *time.Time  `json:"last_positive_match_at"`
+	PeakRate            int         `json:"peak_lookups_per_second"`
+	PeakAt              *time.Time  `json:"peak_lookups_per_second_at"`
 }
 
 type statusReport struct {
@@ -201,6 +206,12 @@ func (s statusReport) print(out io.Writer) error {
 		}
 		return at.UTC().Format(time.RFC3339)
 	}
+	eventSource := func(at *time.Time, ip *netip.Addr) string {
+		if ip == nil {
+			return eventTime(at)
+		}
+		return eventTime(at) + " from " + ip.String()
+	}
 	eta := "unknown"
 	if s.ETA != nil {
 		eta = (time.Duration(*s.ETA) * time.Second).String()
@@ -225,6 +236,6 @@ func (s statusReport) print(out io.Writer) error {
 		width += fmt.Sprintf(" (%d ranges awaiting conversion)", s.Pending)
 	}
 	db := scan + fmt.Sprintf("Database:      %.3f GiB (%d bytes)%s\nHashes:        %d%s\nFilter target: %s\n", float64(s.Bytes)/(1<<30), s.Bytes, note, s.Hashes, note, width)
-	_, err := fmt.Fprintf(out, "lanhibp %s\nUptime:        %s\nSync:          %s\nReady:         %s\nLookups since start:  %d\nAverage lookups/s:    %.5g\nLookups/s (last 60s): %.5g\nPeak lookups/s:       %d\nPeak recorded at:     %s\nLast lookup:          %s\nPositive matches:     %d (%.2f%%)\nLast positive match:  %s\n%sProgress:      %.2f%% (%d/%d ranges)\nRate:          %.2f ranges/s (limit %d/s)\nDownload:      %.3f MiB/s\nRemaining:     %s\nLast complete: %s\n%s", s.Version, time.Duration(s.Uptime)*time.Second, phase, ready, s.Lookups, s.LookupsPerSecond, s.RecentRate, s.PeakRate, eventTime(s.PeakAt), eventTime(s.LastLookupAt), s.Matches, s.MatchPercent, eventTime(s.LastPositiveMatchAt), db, s.Percent, count, s.Total, s.Rate, s.Limit, s.Payload, eta, last, schedule)
+	_, err := fmt.Fprintf(out, "lanhibp %s\nUptime:        %s\nSync:          %s\nReady:         %s\nLookups since start:  %d\nAverage lookups/s:    %.5g\nLookups/s (last 60s): %.5g\nPeak lookups/s:       %d\nPeak recorded at:     %s\nLast lookup:          %s\nPositive matches:     %d (%.2f%%)\nLast positive match:  %s\n%sProgress:      %.2f%% (%d/%d ranges)\nRate:          %.2f ranges/s (limit %d/s)\nDownload:      %.3f MiB/s\nRemaining:     %s\nLast complete: %s\n%s", s.Version, time.Duration(s.Uptime)*time.Second, phase, ready, s.Lookups, s.LookupsPerSecond, s.RecentRate, s.PeakRate, eventTime(s.PeakAt), eventSource(s.LastLookupAt, s.LastLookupIP), s.Matches, s.MatchPercent, eventSource(s.LastPositiveMatchAt, s.LastPositiveMatchIP), db, s.Percent, count, s.Total, s.Rate, s.Limit, s.Payload, eta, last, schedule)
 	return err
 }
