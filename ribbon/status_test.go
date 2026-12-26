@@ -42,8 +42,18 @@ func TestLocalStatus(t *testing.T) {
 			}
 		}
 	}
-	m.lookups.total, m.lookups.matches = 3, 1
 	s := progress{Next: total / 2}
+	verify(s, "Last lookup:          never", "Last positive match:  never")
+	start := time.Date(2026, 12, 26, 1, 0, 0, 0, time.FixedZone("UTC+1", 3600))
+	m.lookups.mu.Lock()
+	m.lookups.recordAt(start, start.Add(time.Second), false)
+	m.lookups.mu.Unlock()
+	verify(s, "Last lookup:          2026-12-26T00:00:01Z", "Last positive match:  never")
+	m.lookups.mu.Lock()
+	m.lookups.recordAt(start, start.Add(2*time.Second), true)
+	m.lookups.recordAt(start, start.Add(3*time.Second), false)
+	m.lookups.mu.Unlock()
+	verify(s, "Last lookup:          2026-12-26T00:00:03Z", "Last positive match:  2026-12-26T00:00:02Z")
 	m.sample.Store(&rates{50, 3.25})
 	verify(s, "lanhibp "+version, "1 (33.33%)", "Initial download", "50.00% (524288/1048576 ranges)", "50.00 ranges/s", "3.250 MiB/s", "2h54m46s")
 	s.Completed = time.Now().UTC()
@@ -128,6 +138,9 @@ func TestPeakLookupRate(t *testing.T) {
 	empty := m.snapshot()
 	data, err := json.Marshal(empty)
 	var out bytes.Buffer
+	if !bytes.Contains(data, []byte(`"last_lookup_at":null`)) || !bytes.Contains(data, []byte(`"last_positive_match_at":null`)) {
+		t.Fatal(string(data))
+	}
 	if err != nil || !bytes.Contains(data, []byte(`"peak_lookups_per_second_at":null`)) || empty.print(&out) != nil || !strings.Contains(out.String(), "Peak recorded at:     never") {
 		t.Fatal(string(data), out.String(), err)
 	}
@@ -137,16 +150,16 @@ func TestPeakLookupRate(t *testing.T) {
 	for _, ms := range []int{900, 1000, 1100, 1900} {
 		m.lookups.recordAt(start, start.Add(time.Duration(ms)*time.Millisecond), ms == 900)
 	}
-	if m.lookups.peak.PeakRate != 3 || m.lookups.lastSecond != 3 {
-		t.Fatal(m.lookups.peak, m.lookups.lastSecond)
+	if m.lookups.events.PeakRate != 3 || m.lookups.lastSecond != 3 {
+		t.Fatal(m.lookups.events, m.lookups.lastSecond)
 	}
-	if at := m.lookups.peak.PeakAt; at == nil || at.Format(time.RFC3339Nano) != "2026-12-26T00:00:01.1Z" {
+	if at := m.lookups.events.PeakAt; at == nil || at.Format(time.RFC3339Nano) != "2026-12-26T00:00:01.1Z" {
 		t.Fatal(at)
 	}
 	// The peak survives a long gap and can be exceeded by a later burst.
 	m.lookups.recordAt(start, start.Add(90*time.Second), false)
-	if m.lookups.peak.PeakRate != 3 || m.lookups.lastSecond != 1 {
-		t.Fatal(m.lookups.peak, m.lookups.lastSecond)
+	if m.lookups.events.PeakRate != 3 || m.lookups.lastSecond != 1 {
+		t.Fatal(m.lookups.events, m.lookups.lastSecond)
 	}
 	for range 3 {
 		m.lookups.recordAt(start, start.Add(90*time.Second), true)

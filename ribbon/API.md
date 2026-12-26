@@ -58,13 +58,15 @@ Send no body. HTTP 200 means the status request succeeded even while downloading
 
 ```json
 {
-  "version": "1.17.0",
+  "version": "1.18.0",
   "uptime_seconds": 90061,
   "total_lookups": 12500,
   "average_lookups_per_second": 0.1387948168463597,
   "lookups_per_second_60s": 1.25,
   "peak_lookups_per_second": 12,
   "peak_lookups_per_second_at": "2026-12-26T10:15:30.123Z",
+  "last_lookup_at": "2026-12-26T10:18:20.456Z",
+  "last_positive_match_at": "2026-12-26T10:17:01.123Z",
   "positive_matches": 342,
   "positive_match_percentage": 2.74,
   "database_size_bytes": 6442450944,
@@ -110,6 +112,12 @@ Send no body. HTTP 200 means the status request succeeded even while downloading
   fractional seconds) of the completion that first set the current peak.
   Ties keep the earlier time. The field is null until the first completed
   lookup after startup.
+* last_lookup_at is the completion time of the most recent successful
+  POST /v1/check, including negative results.
+* last_positive_match_at is the completion time of the most recent check
+  that returned possibly_pwned=true. Both timestamps use UTC (RFC 3339
+  with optional fractional seconds). Each is null until its first event
+  after service startup. Failed requests and refreshes leave both unchanged.
 * positive_match_percentage is 100 × positive_matches / total_lookups,
   rounded to two decimal places. It is zero before the first completed lookup.
 * total_lookups counts completed POST /v1/check decisions since the service

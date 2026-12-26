@@ -20,7 +20,7 @@ type lookupStats struct {
 	// Monotonic completion offsets only, ordered under mu. No password data.
 	recent     []time.Duration
 	lastSecond int // Number of entries at the end of recent in the last second.
-	peak       lookupPeak
+	events     lookupEvents
 }
 
 func (l *lookupStats) expire(elapsed time.Duration) {
@@ -44,33 +44,38 @@ func (l *lookupStats) recordAt(started, now time.Time, matched bool) {
 	l.expire(elapsed)
 	l.recent = append(l.recent, elapsed)
 	l.lastSecond++
-	if l.lastSecond > l.peak.PeakRate {
-		at := now.UTC()
-		l.peak = lookupPeak{PeakRate: l.lastSecond, PeakAt: &at}
+	at := now.UTC()
+	l.events.LastLookupAt = &at
+	if l.lastSecond > l.events.PeakRate {
+		l.events.PeakRate = l.lastSecond
+		l.events.PeakAt = &at
 	}
 	l.total++
 	if matched {
 		l.matches++
+		l.events.LastPositiveMatchAt = &at
 	}
 }
 
-func (l *lookupStats) snapshot(started time.Time) (total, matches uint64, elapsed time.Duration, rate float64, peak lookupPeak) {
+func (l *lookupStats) snapshot(started time.Time) (total, matches uint64, elapsed time.Duration, rate float64, events lookupEvents) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if !started.IsZero() {
 		elapsed = time.Since(started)
 	}
 	l.expire(elapsed)
-	return l.total, l.matches, elapsed, lookupRate(uint64(len(l.recent)), min(elapsed, time.Minute)), l.peak
+	return l.total, l.matches, elapsed, lookupRate(uint64(len(l.recent)), min(elapsed, time.Minute)), l.events
 }
 
-type lookupPeak struct {
-	PeakRate int        `json:"peak_lookups_per_second"`
-	PeakAt   *time.Time `json:"peak_lookups_per_second_at"`
+type lookupEvents struct {
+	LastLookupAt        *time.Time `json:"last_lookup_at"`
+	LastPositiveMatchAt *time.Time `json:"last_positive_match_at"`
+	PeakRate            int        `json:"peak_lookups_per_second"`
+	PeakAt              *time.Time `json:"peak_lookups_per_second_at"`
 }
 
 type statusReport struct {
-	lookupPeak
+	lookupEvents
 	RecentRate float64 `json:"lookups_per_second_60s"`
 	databaseStats
 	progress
@@ -95,13 +100,13 @@ func lookupRate(lookups uint64, elapsed time.Duration) float64 {
 func (m *mirror) snapshot() statusReport {
 	s := *m.status.Load()
 	s.FilterBits = m.filterBits()
-	lookups, hits, elapsed, recentRate, peak := m.lookups.snapshot(m.started)
+	lookups, hits, elapsed, recentRate, events := m.lookups.snapshot(m.started)
 	var percent float64
 	if lookups > 0 {
 		percent = math.Round(10000*float64(hits)/float64(lookups)) / 100
 	}
 	return statusReport{databaseStats: m.database(), progress: s, metrics: m.metrics(s),
-		lookupPeak: peak, RecentRate: recentRate, Uptime: int64(elapsed / time.Second), LookupsPerSecond: lookupRate(lookups, elapsed),
+		lookupEvents: events, RecentRate: recentRate, Uptime: int64(elapsed / time.Second), LookupsPerSecond: lookupRate(lookups, elapsed),
 		MatchPercent: percent, Lookups: lookups, Matches: hits, Version: version, Ready: !s.Completed.IsZero(), Total: total}
 }
 
@@ -190,9 +195,11 @@ func (s statusReport) print(out io.Writer) error {
 			schedule = fmt.Sprintf("Retry after:   %s\nFailures:      %d\n", s.Resume.UTC().Format(time.RFC3339), s.Failures)
 		}
 	}
-	peakAt := "never"
-	if s.PeakAt != nil {
-		peakAt = s.PeakAt.UTC().Format(time.RFC3339)
+	eventTime := func(at *time.Time) string {
+		if at == nil {
+			return "never"
+		}
+		return at.UTC().Format(time.RFC3339)
 	}
 	eta := "unknown"
 	if s.ETA != nil {
@@ -218,6 +225,6 @@ func (s statusReport) print(out io.Writer) error {
 		width += fmt.Sprintf(" (%d ranges awaiting conversion)", s.Pending)
 	}
 	db := scan + fmt.Sprintf("Database:      %.3f GiB (%d bytes)%s\nHashes:        %d%s\nFilter target: %s\n", float64(s.Bytes)/(1<<30), s.Bytes, note, s.Hashes, note, width)
-	_, err := fmt.Fprintf(out, "lanhibp %s\nUptime:        %s\nSync:          %s\nReady:         %s\nLookups since start:  %d\nAverage lookups/s:    %.5g\nLookups/s (last 60s): %.5g\nPeak lookups/s:       %d\nPeak recorded at:     %s\nPositive matches:     %d (%.2f%%)\n%sProgress:      %.2f%% (%d/%d ranges)\nRate:          %.2f ranges/s (limit %d/s)\nDownload:      %.3f MiB/s\nRemaining:     %s\nLast complete: %s\n%s", s.Version, time.Duration(s.Uptime)*time.Second, phase, ready, s.Lookups, s.LookupsPerSecond, s.RecentRate, s.PeakRate, peakAt, s.Matches, s.MatchPercent, db, s.Percent, count, s.Total, s.Rate, s.Limit, s.Payload, eta, last, schedule)
+	_, err := fmt.Fprintf(out, "lanhibp %s\nUptime:        %s\nSync:          %s\nReady:         %s\nLookups since start:  %d\nAverage lookups/s:    %.5g\nLookups/s (last 60s): %.5g\nPeak lookups/s:       %d\nPeak recorded at:     %s\nLast lookup:          %s\nPositive matches:     %d (%.2f%%)\nLast positive match:  %s\n%sProgress:      %.2f%% (%d/%d ranges)\nRate:          %.2f ranges/s (limit %d/s)\nDownload:      %.3f MiB/s\nRemaining:     %s\nLast complete: %s\n%s", s.Version, time.Duration(s.Uptime)*time.Second, phase, ready, s.Lookups, s.LookupsPerSecond, s.RecentRate, s.PeakRate, eventTime(s.PeakAt), eventTime(s.LastLookupAt), s.Matches, s.MatchPercent, eventTime(s.LastPositiveMatchAt), db, s.Percent, count, s.Total, s.Rate, s.Limit, s.Payload, eta, last, schedule)
 	return err
 }

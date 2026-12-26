@@ -90,7 +90,15 @@ func TestAPI(t *testing.T) {
 		t.Fatal(e)
 	}
 	post("[::1]:1", k, 200, "true")
+	hit := m.snapshot()
+	if hit.LastLookupAt == nil || hit.LastPositiveMatchAt == nil || !hit.LastLookupAt.Equal(*hit.LastPositiveMatchAt) {
+		t.Fatal(hit)
+	}
 	post("[::1]:1", strings.Repeat("0", 34)+"ffffff", 200, "false")
+	miss := m.snapshot()
+	if miss.LastLookupAt == nil || miss.LastLookupAt.Before(*hit.LastLookupAt) {
+		t.Fatal(miss)
+	}
 	post("[::1]:1", k+"a", 400, "invalid")
 	post("[::1]:1", strings.Repeat("G", 40), 400, "invalid")
 	post("[::1]:1", strings.Repeat("F", 40), 503, "range_unavailable")
@@ -110,6 +118,9 @@ func TestAPI(t *testing.T) {
 			t.Fatal(w.Body.String())
 		}
 		if obj["lookups_per_second_60s"] != 2.0/60 || obj["peak_lookups_per_second"] == nil || obj["peak_lookups_per_second"].(float64) < 1 {
+			t.Fatal(w.Body.String())
+		}
+		if obj["last_lookup_at"] != miss.LastLookupAt.Format(time.RFC3339Nano) || obj["last_positive_match_at"] != hit.LastPositiveMatchAt.Format(time.RFC3339Nano) {
 			t.Fatal(w.Body.String())
 		}
 		peakAt, _ := obj["peak_lookups_per_second_at"].(string)
@@ -169,7 +180,7 @@ func TestConcurrentLookupCounters(t *testing.T) {
 	if err = restarted.restore(); err != nil {
 		t.Fatal(err)
 	}
-	if got = restarted.snapshot(); got.Lookups != 0 || got.Matches != 0 || got.MatchPercent != 0 || got.LookupsPerSecond != 0 || got.RecentRate != 0 || got.PeakRate != 0 || got.PeakAt != nil {
+	if got = restarted.snapshot(); got.Lookups != 0 || got.Matches != 0 || got.MatchPercent != 0 || got.LookupsPerSecond != 0 || got.RecentRate != 0 || got.PeakRate != 0 || got.PeakAt != nil || got.LastLookupAt != nil || got.LastPositiveMatchAt != nil {
 		t.Fatal(got)
 	}
 }

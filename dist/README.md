@@ -155,6 +155,10 @@ window since startup. Idle periods and database refreshes leave the peak
 intact. `Peak recorded at` shows the UTC date and time when the service
 first reached that peak. A restart resets the peak to zero and the time
 to `never` until the first completed lookup.
+`Last lookup` shows when the latest successful check finished, whether
+positive or negative. `Last positive match` changes only on a positive
+result. Both show UTC or `never` until the corresponding event occurs
+after startup.
 The service tracks completion times in memory only and stores no hashes
 from requests.
 
