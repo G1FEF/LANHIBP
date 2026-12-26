@@ -58,10 +58,14 @@ Send no body. HTTP 200 means the status request succeeded even while downloading
 
 ```json
 {
-  "version": "1.8.0",
+  "version": "1.9.0",
   "database_size_bytes": 6442450944,
   "total_hashes": 1038090240,
   "database_scanning": false,
+  "database_scan_files_processed": 524288,
+  "database_scan_files_total": 524288,
+  "database_scan_percent_complete": 100,
+  "database_scan_eta_seconds": 0,
   "invalid_filters": 0,
   "filter_bits": 32,
   "filters_pending_conversion": 0,
@@ -88,6 +92,16 @@ Send no body. HTTP 200 means the status request succeeded even while downloading
   Treat sizes and counts as partial until false. invalid_filters counts
   corrupt or unreadable entries, including inaccessible directories.
   Missing ranges that have not been downloaded do not count as invalid.
+* database_scan_files_total counts filter files discovered during startup.
+  It stays zero during enumeration. database_scan_files_processed counts
+  verification attempts, including invalid files. New files downloaded after
+  enumeration contribute to the database totals without changing this scan.
+* database_scan_percent_complete is the processed percentage, truncated
+  to two decimals. database_scan_eta_seconds estimates verification time
+  left from average files per second, rounded up. It is null during listing
+  and before the first file is processed. Once the scan finishes, including
+  on an empty database, the percentage is 100 and the ETA is zero. These
+  values are independent of download progress and API readiness.
 * filter_bits is the configured target. filters_pending_conversion counts
   existing valid filters whose stored width differs from the target.
   Individual prefixes can use different widths during conversion.

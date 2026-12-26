@@ -6,6 +6,14 @@ number for corrections. Reset the numbers to the right of the one changed.
 Record each release's creation date as YYYY-MM-DD, newest first. Include
 changes to configuration, stored data, deployment and rollback when applicable.
 
+## 1.9.0 — 2026-12-26
+
+- Report startup scan progress, files processed, total files and estimated
+  time remaining separately from sync progress in `--status` and `GET /v1/status`.
+
+**Upgrade from 1.8.0.** Run `sudo /usr/local/bin/lanhibp --upgrade`.
+No configuration changes or database rebuild are needed.
+
 ## 1.8.0 — 2026-12-26
 
 - Show allocated filter bytes, distinct hash totals, scan status and width

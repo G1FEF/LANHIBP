@@ -116,6 +116,14 @@ func (s statusReport) print(out io.Writer) error {
 	if s.ETA != nil {
 		eta = (time.Duration(*s.ETA) * time.Second).String()
 	}
+	scan := "Startup scan:  Listing filter files (ETA unknown)\n"
+	if !s.Scanning || s.ScanTotal > 0 {
+		left := "unknown"
+		if s.ScanETA != nil {
+			left = (time.Duration(*s.ScanETA) * time.Second).String()
+		}
+		scan = fmt.Sprintf("Startup scan:  %.2f%% (%d/%d files) | ETA %s\n", s.ScanPercent, s.ScanDone, s.ScanTotal, left)
+	}
 	note := ""
 	if s.Scanning {
 		note = " (scanning, partial)"
@@ -127,7 +135,7 @@ func (s statusReport) print(out io.Writer) error {
 	if s.Pending > 0 {
 		width += fmt.Sprintf(" (%d ranges awaiting conversion)", s.Pending)
 	}
-	db := fmt.Sprintf("Database:      %.3f GiB (%d bytes)%s\nHashes:        %d%s\nFilter target: %s\n", float64(s.Bytes)/(1<<30), s.Bytes, note, s.Hashes, note, width)
+	db := scan + fmt.Sprintf("Database:      %.3f GiB (%d bytes)%s\nHashes:        %d%s\nFilter target: %s\n", float64(s.Bytes)/(1<<30), s.Bytes, note, s.Hashes, note, width)
 	_, err := fmt.Fprintf(out, "lanhibp %s\nSync:          %s\nReady:         %s\n%sProgress:      %.2f%% (%d/%d ranges)\nRate:          %.2f ranges/s (limit %d/s)\nDownload:      %.3f MiB/s\nRemaining:     %s\nLast complete: %s\n%s", s.Version, phase, ready, db, s.Percent, count, s.Total, s.Rate, s.Limit, s.Payload, eta, last, schedule)
 	return err
 }
