@@ -66,19 +66,27 @@ func (m *mirror) serveStatus(l net.Listener) {
 	}
 }
 
-func readStatus(dir string, out io.Writer) error {
+func liveStatus(dir string) (statusReport, error) {
+	var s statusReport
 	conn, err := net.DialTimeout("unix", filepath.Join(dir, "status.sock"), 2*time.Second)
 	if errors.Is(err, os.ErrPermission) {
-		return errors.New("status access denied; run as root or the lanhibp service user")
+		return s, errors.New("status access denied; run as root or the lanhibp service user")
 	}
 	if err != nil {
-		return fmt.Errorf("live status unavailable; check that lanhibp 1.3.0 or later is running and --data is correct: %w", err)
+		return s, fmt.Errorf("live status unavailable; check that lanhibp 1.3.0 or later is running and --data is correct: %w", err)
 	}
 	defer conn.Close()
 	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
-	var s statusReport
 	if err = json.NewDecoder(io.LimitReader(conn, 16384)).Decode(&s); err != nil {
-		return fmt.Errorf("reading local status: %w", err)
+		return s, fmt.Errorf("reading local status: %w", err)
+	}
+	return s, nil
+}
+
+func readStatus(dir string, out io.Writer) error {
+	s, err := liveStatus(dir)
+	if err != nil {
+		return err
 	}
 	return s.print(out)
 }

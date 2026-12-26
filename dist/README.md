@@ -79,6 +79,44 @@ or the service cannot be reached. It never queues a second sweep. It uses
 the private update.sock in /var/lib/lanhibp. Supply the same --data directory
 as the service if customised. No network API can trigger a refresh.
 
+## Install from GitHub
+
+These steps are for a **fresh Debian 13 VM** (amd64 or arm64). For an
+existing installation, use [the upgrade guide](UPDATING.md) to preserve
+the site's configuration. The public repository includes prebuilt binaries.
+You do not need Go, a GitHub account or an SSH key.
+
+Start a root Bash session on the VM. Check the [storage requirements](#sizing-for-up-to-100-lookups) above.
+Fetch a clean copy into a private temporary directory and verify the package.
+
+```bash
+apt-get update
+apt-get install -y ca-certificates git curl
+checkout=$(mktemp -d /root/lanhibp-install.XXXXXXXX)
+git clone --depth 1 --branch main https://github.com/G1FEF/LANHIBP.git "$checkout"
+cd "$checkout/dist"
+git rev-parse HEAD
+sha256sum -c SHA256SUMS
+dpkg --print-architecture
+head -n 20 VERSION_HISTORY.md
+```
+
+Stop on any error. Check that every checksum reports OK and the first
+version heading is the release you intend to run. These checks trust the
+GitHub repository. Continue in this same `dist` directory.
+
+1. Follow [Installation](#installation) below, starting at `adduser`. Use
+   the branch for your TLS setup. For automatic HTTPS skip the manual
+   config and both PEM installation commands, install the systemd unit,
+   then follow [Automatic HTTPS](#automatic-https) before starting it.
+2. Configure the production host and allowlist. Keep the API port private.
+3. Check `/usr/local/bin/lanhibp --version`, then `/usr/local/bin/lanhibp --status`.
+   The initial download begins automatically. Wait for `Ready: yes` before
+   switching application servers over. Test HTTPS from an allowed client
+   using [the API guide](API.md).
+4. For future versions, follow [Upgrade from GitHub](UPDATING.md#upgrade-from-github).
+   Running `git pull` in the checkout alone does not change the installed service.
+
 ## Installation
 
 Use a dedicated DNS name pointing to the LAN IP for internal clients.

@@ -16,17 +16,94 @@ This reports the executable on disk. The running service may still use
 a previous build until restarted. Versions before 1.2.0 do not recognise
 the flag. Use the binary comparison below for those installations.
 
-## 1. Verify the release before changing the server
+## Upgrade from GitHub
 
-Transfer the trusted release archive to `/root/lanhibp-debian13-1.4.0.tar.gz`.
-For a later release, substitute its version in the filename and checks below.
-Use a fresh directory for each release. The checksums verify archive contents
-against the included manifest. Obtain the archive through a trusted channel.
+**Already running 1.5.0 or later?** Run these commands on the VM as root.
+For older versions, use the [one-time manual upgrade](#first-upgrade-from-140-or-earlier)
+below. For a new VM, use [Install from GitHub](README.md#install-from-github).
+
+```bash
+/usr/local/bin/lanhibp --version
+/usr/local/bin/lanhibp --status
+/usr/local/bin/lanhibp --upgrade
+/usr/local/bin/lanhibp --version
+/usr/local/bin/lanhibp --status
+systemctl status lanhibp --no-pager
+journalctl -u lanhibp -n 30 --no-pager
+```
+
+Use `--update` for the HIBP database. **`--upgrade` updates the application.**
+It is a manual command. It never runs on a timer. Review the
+[release notes on main](https://github.com/G1FEF/LANHIBP/blob/main/dist/VERSION_HISTORY.md)
+first, especially for changes requiring migration. The command installs the
+latest newer build immediately without prompting. For a custom service data
+directory supply the matching `--data /path` to both --upgrade and --status.
+
+- The command queries api.github.com over HTTPS. It pins the first version
+  in dist/VERSION_HISTORY.md, dist/SHA256SUMS and the Linux executable
+  to one commit on G1FEF/LANHIBP main. It compares numeric version components.
+  An equal or older version leaves the executable and service untouched.
+- It verifies the selected architecture and checksum before switching files.
+  This trusts the repository and its maintainers. The checksum comes from
+  the same repository and is not an independent release signature.
+  API errors, including GitHub rate limits, stop the upgrade before replacement.
+- The executable must be a regular file at /usr/local/bin/lanhibp on the
+  standard Debian installation. The upgrade keeps one backup at
+  /usr/local/bin/lanhibp.previous and atomically replaces the executable.
+  Configuration, systemd files, certificates and filters stay in place.
+- It restarts lanhibp.service and waits up to 30 seconds for the expected
+  version on the local status socket. On failure it attempts to restore
+  and restart the previous version and exits nonzero. Inspect the journal
+  if this happens. Verify HTTPS from a client after success. The local
+  check does not verify the external network or TLS trust.
+
+For a later problem after a successful upgrade, restore the retained
+executable with the following commands as root. Only do this if the old
+version can read the current data and configuration.
+
+```bash
+binary=/usr/local/bin/lanhibp
+test -x "$binary.previous" &&
+staged=$(mktemp /usr/local/bin/.lanhibp.XXXXXXXX) &&
+install -o root -g root -m 0755 "$binary.previous" "$staged" &&
+cmp "$binary.previous" "$staged" &&
+mv -fT "$staged" "$binary" &&
+systemctl restart lanhibp
+systemctl status lanhibp --no-pager
+/usr/local/bin/lanhibp --version
+```
+
+## First upgrade from 1.4.0 or earlier
+
+The installed 1.4.0 binary cannot recognise --upgrade. Replace it once
+using the steps below. These steps also work for a manual upgrade if the
+GitHub API is unavailable.
+
+### 1. Verify the release before changing the server
+
+In a root Bash shell choose **one** source. For the current build on GitHub:
+
+```bash
+umask 077
+apt-get update
+apt-get install -y git ca-certificates curl
+checkout=$(mktemp -d /root/lanhibp-release.XXXXXXXX)
+git clone --depth 1 --branch main https://github.com/G1FEF/LANHIBP.git "$checkout"
+release="$checkout/dist"
+```
+
+Alternatively, transfer a trusted versioned archive to the VM and extract
+it instead of cloning. Substitute your release number if different.
 
 ```bash
 umask 077
 release=$(mktemp -d /root/lanhibp-release.XXXXXXXX)
-tar -xzf /root/lanhibp-debian13-1.4.0.tar.gz -C "$release"
+tar -xzf /root/lanhibp-debian13-1.5.0.tar.gz -C "$release"
+```
+
+For either source, continue in the same shell. Stop if any command fails.
+
+```bash
 cd "$release"
 sha256sum -c SHA256SUMS
 head -40 VERSION_HISTORY.md
@@ -89,7 +166,7 @@ the prefix directories and any Let's Encrypt account and certificate files.
 
 ## 3. Stage the executable and restart
 
-For 1.4.0 keep the production config, allowlist, service unit and HTTP-01
+For 1.5.0 keep the production config, allowlist, service unit and HTTP-01
 drop-in as installed. No daemon reload is needed for a binary-only change.
 The commands stage the file on the destination filesystem and verify it
 before stopping the service. The old service can finish its checkpoint on
@@ -119,7 +196,7 @@ check_api
 tail -n 5 /var/lib/lanhibp/progress.log
 ```
 
-Check for `version=1.4.0` in the startup logs and `"version":"1.4.0"` in
+Check for `version=1.5.0` in the startup logs and `"version":"1.5.0"` in
 the status response. When rolling back to 1.0.0 use the binary comparison
 instead because that version predates these fields.
 

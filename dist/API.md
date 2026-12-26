@@ -58,7 +58,7 @@ Send no body. HTTP 200 means the status request succeeded even while downloading
 
 ```json
 {
-  "version": "1.4.0",
+  "version": "1.5.0",
   "next_prefix_index": 524288,
   "percent_complete": 50,
   "effective_limit_rps": 50,

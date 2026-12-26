@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const version = "1.4.0"
+const version = "1.5.0"
 
 type config struct {
 	ACME           *letsEncrypt `json:"letsencrypt"`
@@ -127,12 +127,19 @@ func (m *mirror) handler(a acl) http.Handler {
 
 func start(args []string, stdout io.Writer) error {
 	flags := flag.NewFlagSet("lanhibp", flag.ExitOnError)
+	upgrade := flags.Bool("upgrade", false, "install a newer LANHIBP binary from GitHub and restart the service")
 	update := flags.Bool("update", false, "request an immediate database refresh from the running service")
 	showStatus := flags.Bool("status", false, "print current local sync progress and exit")
 	showVersion := flags.Bool("version", false, "print the installed version and exit")
 	path := flags.String("config", "/etc/lanhibp/config.json", "JSON configuration")
 	dir := flags.String("data", "/var/lib/lanhibp", "private filter directory")
 	flags.Parse(args)
+	if *upgrade {
+		if *update || *showStatus || *showVersion || flags.NArg() != 0 {
+			return errors.New("use --upgrade alone, optionally with --data")
+		}
+		return upgradeService(*dir, stdout)
+	}
 	if *update {
 		if *showStatus || *showVersion {
 			return errors.New("--update cannot be combined with --version or --status")

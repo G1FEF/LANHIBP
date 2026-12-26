@@ -6,6 +6,19 @@ number for corrections. Reset the numbers to the right of the one changed.
 Record each release's creation date as YYYY-MM-DD, newest first. Include
 changes to configuration, stored data, deployment and rollback when applicable.
 
+## 1.5.0 — 2026-12-26
+
+- Add `--upgrade` to compare the installed version with GitHub main,
+  verify the architecture and SHA-256 checksum, replace the executable
+  and restart the systemd service. Restore the previous build if restart
+  or the local version check fails.
+- Document [installation from GitHub](README.md#install-from-github) and
+  [application upgrades](UPDATING.md#upgrade-from-github).
+
+**First upgrade from 1.4.0 or earlier.** Follow the
+[one-time manual procedure](UPDATING.md#first-upgrade-from-140-or-earlier).
+No configuration changes, systemd changes or database rebuild are needed.
+
 ## 1.4.0 — 2026-12-26
 
 - Add `lanhibp --update` to trigger a conditional refresh from the VM.
