@@ -23,6 +23,7 @@ const total = 1 << 20
 const upstream = "https://api.pwnedpasswords.com/range/"
 
 type progress struct {
+	FilterBits int       `json:"filter_bits,omitempty"`
 	RetryUntil time.Time `json:"retry_until,omitzero"`
 	pacing
 	Next      int       `json:"next_prefix_index"`
@@ -31,6 +32,8 @@ type progress struct {
 	Failures  int       `json:"consecutive_failures"`
 }
 type mirror struct {
+	width                    int
+	db                       inventory
 	manual                   chan chan error
 	dir                      string
 	initialRate, refreshRate int
@@ -50,6 +53,22 @@ func (m *mirror) restore() error {
 		if json.Unmarshal(b, &s) != nil || s.Next < 0 || s.Next >= total || s.Failures < 0 || s.Target < 0 || s.Target > 100 || s.Guard < 0 || s.Guard > 100 {
 			return errors.New("invalid state")
 		}
+	}
+	previous := s.FilterBits
+	if previous == 0 {
+		previous = 32
+	}
+	if !validWidth(previous) {
+		return errors.New("invalid saved filter width")
+	}
+	if previous != m.filterBits() {
+		log.Printf("switching filters from %d to %d bits; restarting sweep", previous, m.filterBits())
+		if s.Next == 0 && s.Failures == 0 && !s.Completed.IsZero() {
+			s.Resume = s.RetryUntil
+		}
+		s.Next = 0
+		s.FilterBits = m.filterBits()
+		return m.checkpoint(s)
 	}
 	m.status.Store(&s)
 	return nil
@@ -102,7 +121,7 @@ func (m *mirror) download(ctx context.Context, p int) (time.Time, error) {
 	}
 	req.Header.Set("User-Agent", "LAN-Ribbon-Mirror/1.0")
 	old, e := load(m.dir, p)
-	conditional := e == nil && old.Tag != ""
+	conditional := e == nil && old.Tag != "" && old.Width >= m.filterBits()
 	if conditional {
 		req.Header.Set("If-None-Match", old.Tag)
 	}
@@ -113,6 +132,11 @@ func (m *mirror) download(ctx context.Context, p int) (time.Time, error) {
 	defer r.Body.Close()
 	retry := retryAfter(r.Header.Get("Retry-After"), time.Now().UTC())
 	if r.StatusCode == 304 && conditional {
+		if old.Width != m.filterBits() {
+			// Low bits of a wider solution solve the same XOR equations.
+			old.Width = m.filterBits()
+			return retry, m.publish(old)
+		}
 		return retry, nil
 	}
 	if r.StatusCode != 200 {
@@ -134,11 +158,11 @@ func (m *mirror) download(ctx context.Context, p int) (time.Time, error) {
 	if e != nil {
 		return retry, e
 	}
-	f, e := build(keys, r.Header.Get("ETag"))
+	f, e := buildWidth(keys, r.Header.Get("ETag"), m.filterBits())
 	if e != nil {
 		return retry, e
 	}
-	return retry, save(file(m.dir, p), f.encode())
+	return retry, m.publish(f)
 }
 
 type result struct {

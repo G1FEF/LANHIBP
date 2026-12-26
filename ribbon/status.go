@@ -13,6 +13,7 @@ import (
 )
 
 type statusReport struct {
+	databaseStats
 	progress
 	metrics
 	Version string `json:"version"`
@@ -22,7 +23,8 @@ type statusReport struct {
 
 func (m *mirror) snapshot() statusReport {
 	s := *m.status.Load()
-	return statusReport{s, m.metrics(s), version, !s.Completed.IsZero(), total}
+	s.FilterBits = m.filterBits()
+	return statusReport{m.database(), s, m.metrics(s), version, !s.Completed.IsZero(), total}
 }
 
 // Only called with the exclusive data lock held. A crash can leave a socket
@@ -114,6 +116,18 @@ func (s statusReport) print(out io.Writer) error {
 	if s.ETA != nil {
 		eta = (time.Duration(*s.ETA) * time.Second).String()
 	}
-	_, err := fmt.Fprintf(out, "lanhibp %s\nSync:          %s\nReady:         %s\nProgress:      %.2f%% (%d/%d ranges)\nRate:          %.2f ranges/s (limit %d/s)\nDownload:      %.3f MiB/s\nRemaining:     %s\nLast complete: %s\n%s", s.Version, phase, ready, s.Percent, count, s.Total, s.Rate, s.Limit, s.Payload, eta, last, schedule)
+	note := ""
+	if s.Scanning {
+		note = " (scanning, partial)"
+	}
+	if s.Invalid > 0 {
+		note += fmt.Sprintf(" (%d invalid/unreadable)", s.Invalid)
+	}
+	width := fmt.Sprintf("%d-bit", s.FilterBits)
+	if s.Pending > 0 {
+		width += fmt.Sprintf(" (%d ranges awaiting conversion)", s.Pending)
+	}
+	db := fmt.Sprintf("Database:      %.3f GiB (%d bytes)%s\nHashes:        %d%s\nFilter target: %s\n", float64(s.Bytes)/(1<<30), s.Bytes, note, s.Hashes, note, width)
+	_, err := fmt.Fprintf(out, "lanhibp %s\nSync:          %s\nReady:         %s\n%sProgress:      %.2f%% (%d/%d ranges)\nRate:          %.2f ranges/s (limit %d/s)\nDownload:      %.3f MiB/s\nRemaining:     %s\nLast complete: %s\n%s", s.Version, phase, ready, db, s.Percent, count, s.Total, s.Rate, s.Limit, s.Payload, eta, last, schedule)
 	return err
 }

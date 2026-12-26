@@ -9,6 +9,11 @@ Run them in the same root Bash session on the VM. Check each step before
 continuing. Schedule a short interruption for the restart. Applications
 using the supplied Laravel verifier can return HTTP 503 during that interval.
 
+**Compatibility with versions before 1.8.0.** If you have changed filter
+width, follow the [conversion instructions](README.md#choose-the-filter-width)
+before restoring an older executable. It requires 32-bit filters and a
+configuration without the `filter_bits` key.
+
 ## Check the installed version
 
 Run `/usr/local/bin/lanhibp --version` even when the service is stopped.
@@ -115,7 +120,7 @@ it instead of cloning. Substitute your release number if different.
 ```bash
 umask 077
 release=$(mktemp -d /root/lanhibp-release.XXXXXXXX)
-tar -xzf /root/lanhibp-debian13-1.7.0.tar.gz -C "$release"
+tar -xzf /root/lanhibp-debian13-1.8.0.tar.gz -C "$release"
 ```
 
 For either source, continue in the same shell. Stop if any command fails.
@@ -183,7 +188,7 @@ the prefix directories and any Let's Encrypt account and certificate files.
 
 ## 3. Stage the executable and restart
 
-For 1.7.0 keep the production config, allowlist, service unit and HTTP-01
+For 1.8.0 keep the production config, allowlist, service unit and HTTP-01
 drop-in as installed. No daemon reload is needed for a binary-only change.
 The commands stage the file on the destination filesystem and verify it
 before stopping the service. The old service can finish its checkpoint on
@@ -213,7 +218,7 @@ check_api
 tail -n 5 /var/lib/lanhibp/progress.log
 ```
 
-Check for `version=1.7.0` in the startup logs and `"version":"1.7.0"` in
+Check for `version=1.8.0` in the startup logs and `"version":"1.8.0"` in
 the status response. When rolling back to 1.0.0 use the binary comparison
 instead because that version predates these fields.
 

@@ -20,9 +20,10 @@ import (
 	"time"
 )
 
-const version = "1.7.0"
+const version = "1.8.0"
 
 type config struct {
+	FilterBits     int          `json:"filter_bits"`
 	ACME           *letsEncrypt `json:"letsencrypt"`
 	Listen         string       `json:"listen"`
 	Allow          []string     `json:"allow"`
@@ -172,11 +173,14 @@ func start(args []string, stdout io.Writer) error {
 		return e
 	}
 	defer in.Close()
-	c := config{InitialWorkers: 8, InitialRate: 50, RefreshWorkers: 8, Rate: 50}
+	c := config{FilterBits: 32, InitialWorkers: 8, InitialRate: 50, RefreshWorkers: 8, Rate: 50}
 	dec := json.NewDecoder(in)
 	dec.DisallowUnknownFields()
 	if e = dec.Decode(&c); e != nil {
 		return e
+	}
+	if !validWidth(c.FilterBits) {
+		return errors.New("filter_bits must be 16, 24 or 32")
 	}
 	if dec.Decode(new(any)) != io.EOF || c.InitialWorkers < 1 || c.InitialWorkers > 32 || c.InitialRate < 1 || c.InitialRate > 100 || c.RefreshWorkers < 1 || c.RefreshWorkers > 32 || c.Rate < 1 || c.Rate > 100 || c.Days < 1 || c.Days > 365 || c.Listen == "" {
 		return errors.New("invalid configuration")
@@ -200,7 +204,8 @@ func start(args []string, stdout io.Writer) error {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.MaxIdleConnsPerHost = max(c.InitialWorkers, c.RefreshWorkers)
 	transport.MaxConnsPerHost = max(c.InitialWorkers, c.RefreshWorkers)
-	m := mirror{dir: *dir, manual: make(chan chan error), initialRate: c.InitialRate, refreshRate: c.Rate, client: &http.Client{Transport: transport, Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	m := mirror{dir: *dir, width: c.FilterBits, manual: make(chan chan error), initialRate: c.InitialRate, refreshRate: c.Rate, client: &http.Client{Transport: transport, Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	m.db.stats.Scanning = true
 	if e = m.restore(); e != nil {
 		return e
 	}
@@ -232,6 +237,7 @@ func start(args []string, stdout io.Writer) error {
 		ReadTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192}
 
 	done := make(chan error, 1)
+	go m.scanDatabase(ctx)
 	go func() { done <- m.run(ctx, c) }()
 	web := make(chan error, 1)
 	go func() { web <- srv.ServeTLS(l, "", "") }()

@@ -3,7 +3,7 @@
 [Version history](VERSION_HISTORY.md) · [Production update procedure](UPDATING.md)
 
 Go service for Debian 13. Downloads the [HIBP Pwned Passwords SHA-1 corpus](https://haveibeenpwned.com/API/v3#PwnedPasswords)
-in prefix order and builds a 32-bit standard Ribbon filter per range.
+in prefix order and builds a 16-, 24- or 32-bit Ribbon filter per range.
 See [API.md](API.md) for the HTTPS contract and Laravel integration.
 Independent implementation using the Go standard library. No PHP, SQLite,
 cron, reverse proxy, HIBP key or external Go modules are needed on the VM.
@@ -15,7 +15,7 @@ cron, reverse proxy, HIBP key or external Go modules are needed on the VM.
   can use most available RAM for its filesystem cache. For a mechanical HDD,
   use 24 GiB RAM and 40 GiB disk and test cold-cache latency. Random seeks can
   bottleneck even with ample CPU. Prefer SSD when consistent latency matters.
-* 32 live ranges containing 63,362 hashes projected to 9.26 GiB of file bytes
+* With 32-bit fingerprints, 32 live ranges containing 63,362 hashes projected to 9.26 GiB of file bytes
   and 12 GiB allocated on 4 KiB blocks, before inode and directory overhead.
   Allow for growth. Use local ext4 with at least 1.2 million **free inodes**
   before initial sync (check df -i). There are 1,048,576 files in 4,096
@@ -33,20 +33,76 @@ reading the service configuration or contacting GitHub.
 
 ## Database storage
 
-The standard Debian service uses `/var/lib/lanhibp/`. Each SHA-1 prefix has
-a binary Ribbon filter file. A full sweep produces 1,048,576 files in
-4,096 subdirectories, for example `/var/lib/lanhibp/ABC/ABCDE.r32`.
-The file `state.json` records sync progress. The directory also contains
-`progress.log`, local sockets and, if enabled, managed TLS certificates.
-
-Check the active service command for a custom `--data` or `-data` path.
-The second command measures the entire default directory and may take a
-while on a full mirror.
+The default database root is **`/var/lib/lanhibp/`**. The systemd unit
+passes this directory with `-data`. Check the live command for overrides.
 
 ```sh
 systemctl show lanhibp --property=ExecStart
+sudo /usr/local/bin/lanhibp --status
 sudo du -sh /var/lib/lanhibp
 ```
+
+| Relative path | Contents |
+|---|---|
+| `000/00000.r32` through `FFF/FFFFF.r32` | One filter per five-digit hexadecimal prefix |
+| `state.json` | Sweep cursor, completion and retry times, pacing and filter target |
+| `progress.log`, `progress.log.1` | Current and previous rotating logs |
+| `lock`, `status.sock`, `update.sock` | Service lock and private local interfaces |
+| `letsencrypt/`, `letsencrypt-staging/` | Optional Certbot account, certificate and key files |
+
+The first three prefix characters select a directory. For example, prefix
+ABCDE maps to `/var/lib/lanhibp/ABC/ABCDE.r32`. A complete sweep creates
+4,096 directories with 256 filters each (1,048,576 files). Each filter has
+a width and format marker, a JSON header containing the prefix, seed, ETag
+and distinct hash count, packed little-endian cells and a SHA-256 checksum.
+The filename suffix stays **.r32 for all widths** to preserve the existing
+layout and allow atomic replacement. The marker R16v1, R24v1 or R32v1
+identifies the actual width. The service stores membership information.
+It cannot enumerate passwords or return their original breach counts.
+
+At startup the service reads and verifies existing filters in the background.
+`--status` and `GET /v1/status` mark totals as partial until this finishes.
+Large databases on slow disks may take time to scan. Thereafter each file
+replacement updates the totals in memory. Status requests do no directory
+walk. The hash total sums counts from valid filter headers. Database size
+counts allocated filesystem blocks for filter files only. The du command
+above also includes directory blocks, certificates, logs and state. Keep
+the filters and state together when moving the service. Stop the service
+before external changes and restart it to recount.
+
+## Choose the filter width
+
+Set the numeric `filter_bits` property in `/etc/lanhibp/config.json`.
+The default is 32 when omitted. For example, to select 24 bits add this
+property inside the existing JSON object, with a comma before the next entry:
+
+```json
+"filter_bits": 24
+```
+
+| Bits | Stored bytes per cell | Expected false positive probability for an absent hash |
+|---|---:|---:|
+| 16 | 2 | 1 in 65,536 |
+| 24 | 3 | 1 in 16,777,216 |
+| 32 (default) | 4 | 1 in 4,294,967,296 |
+
+Prefer 32 bits for the lowest false positive probability. Narrower cells
+save file bytes, although filesystem block rounding can reduce the savings.
+The width does not change which SHA-1 digest clients send.
+
+Restart with `systemctl restart lanhibp`. A changed width triggers a new
+sweep from prefix 00000 and honours backoff. Existing completed databases
+remain available during conversion, with each lookup using its range's
+actual width. A partial first download stays unready until a sweep finishes.
+An unchanged wider range can be narrowed locally after HTTP 304. Widening
+requires downloading the full contents of each narrower range again. Allow
+additional bandwidth and disk space. Check `filters_pending_conversion` after
+the startup scan and wait for the sweep to complete.
+
+Before downgrading to a pre-1.8 binary, switch back to 32 bits, finish the
+conversion, check for zero pending and invalid files, and remove the
+`filter_bits` setting. Older versions cannot read narrower files or accept
+the new configuration key.
 
 ## Check the installed version
 

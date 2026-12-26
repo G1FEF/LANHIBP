@@ -6,6 +6,19 @@ number for corrections. Reset the numbers to the right of the one changed.
 Record each release's creation date as YYYY-MM-DD, newest first. Include
 changes to configuration, stored data, deployment and rollback when applicable.
 
+## 1.8.0 — 2026-12-26
+
+- Show allocated filter bytes, distinct hash totals, scan status and width
+  conversion progress in `--status` and `GET /v1/status`.
+- Support 16-, 24- and 32-bit filters via `filter_bits`. The existing
+  32-bit format remains the default.
+- Document the [storage layout](README.md#database-storage), startup scan,
+  [width conversion and downgrade procedure](README.md#choose-the-filter-width).
+
+**Upgrade from 1.7.0.** Run `sudo /usr/local/bin/lanhibp --upgrade`.
+No rebuild or configuration change is required to retain 32 bits. Before
+rolling back, convert all filters to 32 bits and remove the new config key.
+
 ## 1.7.0 — 2026-12-26
 
 - Add `--help` and `-h` with command descriptions and default paths.

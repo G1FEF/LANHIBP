@@ -37,8 +37,8 @@ HTTP 200 returns one boolean.
 ```
 
 * true means a probable match. Reject the proposed password. The expected
-  false positive probability for an absent key is 2^-32 (about 1 in 4.29
-  billion distinct absent inputs). Results are deterministic for a given
+  false positive probability for an absent key is 2^-b, where b is the
+  width of that prefix (16, 24 or 32 bits, default 32). Results are deterministic for a given
   filter. Repeating the request does not independently verify a match.
 * false means absent from the locally indexed range. It says nothing about
   newer leaks or password strength. Every inserted key is verified at build time.
@@ -48,7 +48,7 @@ HTTP 200 returns one boolean.
   Both endpoints are read-only. Use bounded retries with backoff for transient
   failures. Do not redirect requests or fall back to sending full hashes elsewhere.
 
-There is no /range route, count, threshold, padding, NTLM or batch lookup.
+There is no /range route, per-password count, threshold, padding, NTLM or batch lookup.
 The service does not impose a 100 requests/s client limit. The configured
 rate applies only to the background HIBP downloader.
 
@@ -58,7 +58,13 @@ Send no body. HTTP 200 means the status request succeeded even while downloading
 
 ```json
 {
-  "version": "1.7.0",
+  "version": "1.8.0",
+  "database_size_bytes": 6442450944,
+  "total_hashes": 1038090240,
+  "database_scanning": false,
+  "invalid_filters": 0,
+  "filter_bits": 32,
+  "filters_pending_conversion": 0,
   "next_prefix_index": 524288,
   "percent_complete": 50,
   "effective_limit_rps": 50,
@@ -74,6 +80,17 @@ Send no body. HTTP 200 means the status request succeeded even while downloading
 ```
 
 * version is the running service version as a major.minor.bugfixes string. The API path remains /v1. Builds before 1.1.0 omit this field.
+* database_size_bytes is the number of bytes allocated to filter files on
+  disk, excluding directory metadata, TLS assets, logs and state.
+* total_hashes is the number of distinct SHA-1 digests represented by valid
+  filters. Each prefix contributes once, even when downloaded repeatedly.
+* database_scanning is true while startup verification is in progress.
+  Treat sizes and counts as partial until false. invalid_filters counts
+  corrupt or unreadable entries, including inaccessible directories.
+  Missing ranges that have not been downloaded do not count as invalid.
+* filter_bits is the configured target. filters_pending_conversion counts
+  existing valid filters whose stored width differs from the target.
+  Individual prefixes can use different widths during conversion.
 * percent_complete is the current sweep percentage, truncated to two decimal
   places. Between completed sweeps it stays at 100 while the cursor is reset.
 * effective_limit_rps is the aggregate ceiling for the current or next

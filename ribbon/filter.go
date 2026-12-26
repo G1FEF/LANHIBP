@@ -22,6 +22,7 @@ type filter struct {
 	Tag    string
 	Count  int
 	Cells  []uint32
+	Width  int `json:"-"`
 }
 
 // Standard Ribbon: one contiguous 64-bit band of coefficients per equation.
@@ -42,13 +43,22 @@ func (f filter) xor(i int, mask uint64) uint32 {
 	}
 	return v
 }
-func (f filter) has(k key) bool { i, m, v := f.equation(k); return f.xor(i, m) == v }
+func (f filter) has(k key) bool {
+	i, m, v := f.equation(k)
+	return (f.xor(i, m)^v)&(^uint32(0)>>(32-f.Width)) == 0
+}
 
 func build(keys []key, tag string) (filter, error) {
+	return buildWidth(keys, tag, 32)
+}
+func buildWidth(keys []key, tag string, width int) (filter, error) {
+	if !validWidth(width) {
+		return filter{}, errors.New("invalid filter width")
+	}
 	if len(keys) == 0 {
 		return filter{}, errors.New("empty prefix")
 	}
-	f := filter{Prefix: keys[0].prefix(), Tag: tag, Count: len(keys)}
+	f := filter{Width: width, Prefix: keys[0].prefix(), Tag: tag, Count: len(keys)}
 retry:
 	for seed := 0; seed < 64; seed++ {
 		// Retry rank-deficient systems, increasing space for difficult ranges.
@@ -93,36 +103,64 @@ func (f filter) encode() []byte {
 	cells := f.Cells
 	f.Cells = nil
 	h, _ := json.Marshal(f)
-	b := append([]byte("R32v1 "), h...)
+	b := append([]byte(fmt.Sprintf("R%dv1 ", f.Width)), h...)
 	b = append(b, '\n')
 	for _, v := range cells {
-		b = binary.LittleEndian.AppendUint32(b, v)
+		var raw [4]byte
+		binary.LittleEndian.PutUint32(raw[:], v)
+		b = append(b, raw[:f.Width/8]...)
 	}
 	sum := sha256.Sum256(b)
 	return append(b, sum[:]...)
 }
-func load(dir string, p int) (filter, error) {
+func validWidth(n int) bool { return n == 16 || n == 24 || n == 32 }
+
+// The original .r32 path stays stable across atomic width changes.
+// The checksummed magic identifies the actual number of bits per cell.
+func decodeHeader(b []byte, p int) (filter, []byte, error) {
 	var f filter
-	b, err := os.ReadFile(file(dir, p))
-	if err != nil {
-		return f, err
-	}
 	bad := errors.New("invalid filter")
-	if len(b) < 32 || !bytes.HasPrefix(b, []byte("R32v1 ")) {
-		return f, bad
+	if len(b) < 38 {
+		return f, nil, bad
 	}
 	body := b[:len(b)-32]
 	sum := sha256.Sum256(body)
 	if !bytes.Equal(sum[:], b[len(body):]) {
-		return f, bad
+		return f, nil, bad
 	}
+	switch string(body[:6]) {
+	case "R16v1 ":
+		f.Width = 16
+	case "R24v1 ":
+		f.Width = 24
+	case "R32v1 ":
+		f.Width = 32
+	default:
+		return f, nil, bad
+	}
+	stride := f.Width / 8
 	header, cells, ok := bytes.Cut(body[6:], []byte{'\n'})
-	if !ok || json.Unmarshal(header, &f) != nil || f.Prefix != p || f.Count < 1 || len(cells)%4 != 0 || len(cells) < 256 {
-		return filter{}, bad
+	if !ok || json.Unmarshal(header, &f) != nil || f.Prefix != p || f.Count < 1 || len(cells)%stride != 0 || len(cells)/stride < f.Count+64 {
+		return filter{}, nil, bad
 	}
-	f.Cells = make([]uint32, len(cells)/4)
+	return f, cells, nil
+}
+
+func load(dir string, p int) (filter, error) {
+	b, err := os.ReadFile(file(dir, p))
+	if err != nil {
+		return filter{}, err
+	}
+	f, cells, err := decodeHeader(b, p)
+	if err != nil {
+		return filter{}, err
+	}
+	stride := f.Width / 8
+	f.Cells = make([]uint32, len(cells)/stride)
 	for i := range f.Cells {
-		f.Cells[i] = binary.LittleEndian.Uint32(cells[4*i:])
+		var raw [4]byte
+		copy(raw[:], cells[i*stride:(i+1)*stride])
+		f.Cells[i] = binary.LittleEndian.Uint32(raw[:])
 	}
 	return f, nil
 }
