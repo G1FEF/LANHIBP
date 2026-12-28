@@ -38,6 +38,10 @@ type journalLog struct {
 	err, warn, info, debug *log.Logger
 }
 
+func (j journalLog) startup() {
+	j.info.Printf("lanhibp starting version=%s log_level=%s", version, logLevelNames[j.level])
+}
+
 func newJournal(out io.Writer, level logLevel, systemd bool) journalLog {
 	logger := func(severity logLevel, priority, label string) *log.Logger {
 		if severity > level {

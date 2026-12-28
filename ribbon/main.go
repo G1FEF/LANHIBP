@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-const version = "1.22.1"
+const version = "1.23.0"
 
 type config struct {
 	LogLevel       logLevel     `json:"log_level"`
@@ -184,7 +184,7 @@ func start(args []string, stdout io.Writer) error {
 	if e != nil {
 		return e
 	}
-	journal.info.Printf("lanhibp starting version=%s", version)
+	journal.startup()
 	if !validWidth(c.FilterBits) {
 		return errors.New("filter_bits must be 16, 24 or 32")
 	}

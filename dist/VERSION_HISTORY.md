@@ -6,6 +6,15 @@ number for corrections. Reset the numbers to the right of the one changed.
 Record each release's creation date as YYYY-MM-DD, newest first. Include
 changes to configuration, stored data, deployment and rollback when applicable.
 
+## 1.23.0 — 2026-12-28
+
+- Include the active `log_level` alongside the service version in the
+  informational journal entry on every start or restart. This entry appears
+  at `info` and `debug`.
+
+**Upgrade from 1.22.1.** Run `sudo /usr/local/bin/lanhibp --upgrade` once published.
+No configuration or database changes are required.
+
 ## 1.22.1 — 2026-12-28
 
 - Keep the active journal level in local `--status` output and omit

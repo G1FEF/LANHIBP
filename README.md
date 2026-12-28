@@ -8,7 +8,7 @@ The Go service mirrors HIBP Pwned Passwords and provides a private HTTPS API.
 - [Upgrade an existing installation](ribbon/UPDATING.md#upgrade-from-github)
 - [Move from 1.4.0 or earlier](ribbon/UPDATING.md#first-upgrade-from-140-or-earlier)
 - [API reference and Laravel client integration](ribbon/API.md)
-- [Debian 13 release 1.22.1 for AMD64 and ARM64](lanhibp-debian13-1.22.1.tar.gz)
+- [Debian 13 release 1.23.0 for AMD64 and ARM64](lanhibp-debian13-1.23.0.tar.gz)
 
 ## Production commands
 

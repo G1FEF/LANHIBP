@@ -364,7 +364,7 @@ below. Other values prevent startup.
 | `none` | No LANHIBP messages, including fatal errors |
 | `error` | Errors such as failed downloads, certificate failures and listener errors |
 | `warn` | Errors plus warnings about upstream backoff or invalid database entries |
-| `info` | All of the above plus startup version, listeners, sync events and certificate status |
+| `info` | All of the above plus startup version and log level, listeners, sync events and certificate status |
 | `debug` | All of the above plus worker and rate settings, checkpoints, scan and sync progress |
 
 Use `--status` to see the running service’s active setting under `Log level`.
@@ -380,6 +380,16 @@ sudo journalctl -u lanhibp -f
 CLI and API progress remain available at every level. Debug adds no password lookup records. At `none`, systemd can
 still report unit starts, stops and failures. If the configuration cannot
 be read, LANHIBP can report the error before the setting takes effect.
+
+On each start or restart, LANHIBP logs the version and active level together
+at information priority. For example, with the default setting you’ll see
+
+```text
+lanhibp starting version=1.23.0 log_level=info
+```
+
+At `debug` the line ends in `log_level=debug`. The `warn`, `error` and `none`
+settings suppress this message. You can still check the level with `--status`.
 
 ## Monitor progress
 

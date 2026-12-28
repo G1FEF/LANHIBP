@@ -10,9 +10,9 @@ import (
 func TestJournalLevels(t *testing.T) {
 	const errors = "<3>failure\n"
 	const warnings = errors + "<4>warning\n"
-	const info = warnings + "<6>startup\n"
+	const startup = warnings + "<6>lanhibp starting version=" + version + " log_level="
 	for _, tc := range []struct{ name, want string }{
-		{"none", ""}, {"error", errors}, {"warn", warnings}, {"info", info}, {"debug", info + "<7>checkpoint\n"},
+		{"none", ""}, {"error", errors}, {"warn", warnings}, {"info", startup + "info\n"}, {"debug", startup + "debug\n<7>checkpoint\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var c config
@@ -41,7 +41,7 @@ func TestJournalLevels(t *testing.T) {
 			}
 			j.err.Print("failure")
 			j.warn.Print("warning")
-			j.info.Print("startup")
+			j.startup()
 			j.debug.Print("checkpoint")
 			if out.String() != tc.want {
 				t.Fatalf("got %q, want %q", out.String(), tc.want)
