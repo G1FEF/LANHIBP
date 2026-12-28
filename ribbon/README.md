@@ -161,8 +161,9 @@ after startup.
 Each timestamp includes the connecting server’s IPv4 or IPv6 address.
 All clients allowed to read status can see these addresses. Behind a proxy
 or NAT, the address is the peer seen by LANHIBP. The service ignores
-forwarding headers, keeps these addresses and times in memory only and
-stores no hashes from requests.
+forwarding headers. Status counters and timestamps reset on restart.
+At `debug`, journald also receives IP addresses and lookup outcomes.
+LANHIBP never logs the submitted hashes.
 
 The CLI reads the same live snapshot as GET /v1/status through a private
 status-only Unix socket at /var/lib/lanhibp/status.sock. If your service
@@ -365,7 +366,7 @@ below. Other values prevent startup.
 | `error` | Errors such as failed downloads, certificate failures and listener errors |
 | `warn` | Errors plus warnings about upstream backoff or invalid database entries |
 | `info` | All of the above plus startup version and log level, listeners, sync events and certificate status |
-| `debug` | All of the above plus worker and rate settings, checkpoints, scan and sync progress |
+| `debug` | All of the above plus worker and rate settings, checkpoints, scan and sync progress, and incoming connections and requests |
 
 Use `--status` to see the running service’s active setting under `Log level`.
 Only the private status socket supplies it. Editing the file alone leaves it unchanged.
@@ -377,7 +378,7 @@ sudo /usr/local/bin/lanhibp --status
 sudo journalctl -u lanhibp -f
 ```
 
-CLI and API progress remain available at every level. Debug adds no password lookup records. At `none`, systemd can
+CLI and API progress remain available at every level. At `none`, systemd can
 still report unit starts, stops and failures. If the configuration cannot
 be read, LANHIBP can report the error before the setting takes effect.
 
@@ -385,11 +386,44 @@ On each start or restart, LANHIBP logs the version and active level together
 at information priority. For example, with the default setting you’ll see
 
 ```text
-lanhibp starting version=1.23.0 log_level=info
+lanhibp starting version=1.24.0 log_level=info
 ```
 
 At `debug` the line ends in `log_level=debug`. The `warn`, `error` and `none`
 settings suppress this message. You can still check the level with `--status`.
+
+### Connection logging
+
+Set `"log_level": "debug"` and restart the service to trace the HTTPS API
+and the temporary HTTP-01 listener. Follow their entries with
+
+```sh
+sudo journalctl -u lanhibp -f -o cat --grep='connection='
+```
+
+Each accepted TCP connection gets an ID local to that listener. Each
+handled request has its own result, including requests sharing a connection
+via keep-alive or HTTP/2. For example,
+
+```text
+listener=api connection=12 source_ip=192.0.2.5 method=- endpoint=- status=- outcome=accepted
+listener=api connection=12 source_ip=192.0.2.5 method=POST endpoint=/v1/check status=200 outcome=no_match
+listener=api connection=13 source_ip=2001:db8::7 method=GET endpoint=/v1/status status=403 outcome=forbidden
+```
+
+`accepted` means the TCP connection reached LANHIBP. The application checks
+access later. Before a request reaches the handler, unavailable fields
+show `-`. A failed handshake produces `tls_handshake_failed`. A connection
+that closes without reaching a handler produces `closed_before_request`,
+including malformed HTTP rejected by Go. LANHIBP cannot observe attempts
+blocked by the firewall or dropped before TCP acceptance.
+
+The source IP comes from the socket. Logs exclude hashes, request and
+response bodies, headers, query strings and challenge tokens. Unrecognised
+paths appear as `unknown` and nonstandard methods as `other`. A positive
+filter result appears as `positive_match`. Restrict journal access because
+these records associate client IPs with lookup outcomes. Debug traffic
+can be high and journald may rate-limit or expire entries.
 
 ## Monitor progress
 

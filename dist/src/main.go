@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-const version = "1.23.0"
+const version = "1.24.0"
 
 type config struct {
 	LogLevel       logLevel     `json:"log_level"`
@@ -72,7 +72,7 @@ func (m *mirror) handler(a acl) http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		send := func(code int, result any) { w.WriteHeader(code); json.NewEncoder(w).Encode(result) }
-		fail := func(code int, msg string) { send(code, map[string]string{"error": msg}) }
+		fail := func(code int, msg string) { setOutcome(w, msg); send(code, map[string]string{"error": msg}) }
 		peer := a.allowedPeer(r.RemoteAddr)
 		if !peer.IsValid() {
 			fail(403, "forbidden")
@@ -89,6 +89,7 @@ func (m *mirror) handler(a acl) http.Handler {
 				fail(405, "method_not_allowed")
 				return
 			}
+			setOutcome(w, "status")
 			send(200, m.snapshot())
 		case "/v1/check":
 			if r.Method != "POST" {
@@ -122,6 +123,11 @@ func (m *mirror) handler(a acl) http.Handler {
 			}
 			matched := f.has(k)
 			m.lookups.record(m.started, matched, peer)
+			if matched {
+				setOutcome(w, "positive_match")
+			} else {
+				setOutcome(w, "no_match")
+			}
 			send(200, map[string]bool{"possibly_pwned": matched})
 		default:
 			fail(404, "not_found")
@@ -242,6 +248,7 @@ func start(args []string, stdout io.Writer) error {
 	srv := http.Server{Handler: m.handler(a), TLSConfig: tlsConfig,
 		ReadTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192}
 
+	journal.logConnections(&srv, "api")
 	done := make(chan error, 1)
 	go m.scanDatabase(ctx)
 	go func() { done <- m.run(ctx, c) }()

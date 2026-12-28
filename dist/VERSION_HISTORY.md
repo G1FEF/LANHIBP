@@ -6,6 +6,18 @@ number for corrections. Reset the numbers to the right of the one changed.
 Record each release's creation date as YYYY-MM-DD, newest first. Include
 changes to configuration, stored data, deployment and rollback when applicable.
 
+## 1.24.0 — 2026-12-28
+
+- At `debug`, log TCP connections, TLS failures and HTTP request outcomes
+  for the API and HTTP-01 listeners. Include source IP, method, endpoint
+  label and HTTP status where available. Omit hashes, bodies, headers,
+  query strings and challenge tokens.
+
+**Upgrade from 1.23.0.** Once published, run `sudo /usr/local/bin/lanhibp --upgrade`.
+Existing `debug` configurations will log client IPs and match outcomes.
+Choose `info` or a quieter level to disable access logging. No database
+changes are required.
+
 ## 1.23.0 — 2026-12-28
 
 - Include the active `log_level` alongside the service version in the

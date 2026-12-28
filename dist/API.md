@@ -12,7 +12,10 @@ Do not send plaintext passwords, a database password verifier such as bcrypt,
 or a digest in a URL. A full SHA-1 digest is sensitive. Disable body logging,
 debug dumps, Telescope and APM request capture for this route on both ends.
 This API gives the LAN service more information than HIBP's prefix API.
-The service does not persist client queries or forward them upstream.
+The service does not store submitted hashes or forward them upstream.
+At `debug` it reports the source IP, method, endpoint label, response
+code and outcome (including `positive_match` or `no_match`) to journald.
+The log excludes bodies, hashes, headers and query strings.
 
 ## POST /v1/check
 
@@ -58,7 +61,7 @@ Send no body. HTTP 200 means the status request succeeded even while downloading
 
 ```json
 {
-  "version": "1.23.0",
+  "version": "1.24.0",
   "uptime_seconds": 90061,
   "total_lookups": 12500,
   "average_lookups_per_second": 0.1387948168463597,

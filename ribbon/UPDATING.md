@@ -120,7 +120,7 @@ it instead of cloning. Substitute your release number if different.
 ```bash
 umask 077
 release=$(mktemp -d /root/lanhibp-release.XXXXXXXX)
-tar -xzf /root/lanhibp-debian13-1.23.0.tar.gz -C "$release"
+tar -xzf /root/lanhibp-debian13-1.24.0.tar.gz -C "$release"
 ```
 
 For either source, continue in the same shell. Stop if any command fails.
@@ -192,7 +192,12 @@ version because older binaries reject unknown configuration keys.
 
 ## 3. Stage the executable and restart
 
-For 1.23.0 keep the production config, allowlist, service unit and HTTP-01
+If `log_level` is already `debug`, upgrading enables journal entries for
+every incoming connection and handled request, including source IPs and
+match outcomes. Choose `info` or a quieter level before restarting if you
+do not want this information retained.
+
+For 1.24.0 keep the production config, allowlist, service unit and HTTP-01
 drop-in as installed. No daemon reload is needed for a binary-only change.
 The commands stage the file on the destination filesystem and verify it
 before stopping the service. The old service can finish its checkpoint on
@@ -221,8 +226,8 @@ cmp "$candidate" "/proc/$(systemctl show -p MainPID --value lanhibp)/exe" && ech
 check_api
 ```
 
-Check for `"version":"1.23.0"` in the status response. At `info` or `debug`,
-the startup journal entry includes `version=1.23.0` and the active `log_level`. Detailed progress now
+Check for `"version":"1.24.0"` in the status response. At `info` or `debug`,
+the startup journal entry includes `version=1.24.0` and the active `log_level`. Detailed progress now
 goes only to the journal at `debug`. Existing progress files are untouched.
 To follow progress, set `"log_level": "debug"`, restart the service and run
 `sudo journalctl -u lanhibp -f --grep='phase='`.

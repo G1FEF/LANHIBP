@@ -70,16 +70,19 @@ func challengeHandler(root string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		match := challengePath.FindStringSubmatch(r.URL.Path)
 		if r.Method != "GET" || match == nil || r.URL.RawQuery != "" {
+			setOutcome(w, "not_found")
 			http.NotFound(w, r)
 			return
 		}
 		token, err := os.ReadFile(filepath.Join(root, ".well-known", "acme-challenge", match[1]))
 		if err != nil {
+			setOutcome(w, "not_found")
 			http.NotFound(w, r)
 			return
 		}
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Cache-Control", "no-store")
+		setOutcome(w, "challenge_served")
 		w.Write(token)
 	})
 }
@@ -94,6 +97,7 @@ func (c *certificates) certbot(ctx context.Context, args []string) error {
 		return err
 	}
 	srv := http.Server{Handler: challengeHandler(root), ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192}
+	journal.logConnections(&srv, "http01")
 	go func() {
 		if err := srv.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			journal.err.Printf("HTTP-01 listener: %v", err)
