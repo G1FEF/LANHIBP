@@ -18,10 +18,12 @@ const (
 	logDebug
 )
 
+var logLevelNames = [...]string{"none", "error", "warn", "info", "debug"}
+
 func (l *logLevel) UnmarshalJSON(data []byte) error {
 	var name string
 	if json.Unmarshal(data, &name) == nil {
-		for level, value := range [...]string{"none", "error", "warn", "info", "debug"} {
+		for level, value := range logLevelNames {
 			if name == value {
 				*l = logLevel(level)
 				return nil
@@ -32,6 +34,7 @@ func (l *logLevel) UnmarshalJSON(data []byte) error {
 }
 
 type journalLog struct {
+	level                  logLevel
 	err, warn, info, debug *log.Logger
 }
 
@@ -47,6 +50,7 @@ func newJournal(out io.Writer, level logLevel, systemd bool) journalLog {
 		return log.New(out, label+" ", log.LstdFlags)
 	}
 	return journalLog{
+		level: level,
 		err:   logger(logError, "<3>", "ERROR"),
 		warn:  logger(logWarn, "<4>", "WARN"),
 		info:  logger(logInfo, "<6>", "INFO"),

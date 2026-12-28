@@ -44,7 +44,7 @@ func TestLocalStatus(t *testing.T) {
 		}
 	}
 	s := progress{Next: total / 2}
-	verify(s, "Last lookup:          never", "Last positive match:  never")
+	verify(s, "Log level:     info", "Last lookup:          never", "Last positive match:  never")
 	start := time.Date(2026, 12, 26, 1, 0, 0, 0, time.FixedZone("UTC+1", 3600))
 	m.lookups.mu.Lock()
 	m.lookups.recordAt(start, start.Add(time.Second), false, netip.MustParseAddr("192.0.2.5"))

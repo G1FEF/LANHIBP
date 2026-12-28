@@ -90,6 +90,7 @@ type statusReport struct {
 	Lookups          uint64  `json:"total_lookups"`
 	Matches          uint64  `json:"positive_matches"`
 	Version          string  `json:"version"`
+	LogLevel         string  `json:"log_level"`
 	Ready            bool    `json:"ready"`
 	Total            int     `json:"total_prefixes"`
 }
@@ -111,7 +112,7 @@ func (m *mirror) snapshot() statusReport {
 	}
 	return statusReport{databaseStats: m.database(), progress: s, metrics: m.metrics(s),
 		lookupEvents: events, RecentRate: recentRate, Uptime: int64(elapsed / time.Second), LookupsPerSecond: lookupRate(lookups, elapsed),
-		MatchPercent: percent, Lookups: lookups, Matches: hits, Version: version, Ready: !s.Completed.IsZero(), Total: total}
+		MatchPercent: percent, Lookups: lookups, Matches: hits, Version: version, LogLevel: logLevelNames[journal.level], Ready: !s.Completed.IsZero(), Total: total}
 }
 
 // Only called with the exclusive data lock held. A crash can leave a socket
@@ -156,7 +157,7 @@ func (m *mirror) serveStatus(l net.Listener) {
 }
 
 func liveStatus(dir string) (statusReport, error) {
-	var s statusReport
+	s := statusReport{LogLevel: "unknown"} // Older services omit log_level.
 	conn, err := net.DialTimeout("unix", filepath.Join(dir, "status.sock"), 2*time.Second)
 	if errors.Is(err, os.ErrPermission) {
 		return s, errors.New("status access denied; run as root or the lanhibp service user")
@@ -235,6 +236,6 @@ func (s statusReport) print(out io.Writer) error {
 		width += fmt.Sprintf(" (%d ranges awaiting conversion)", s.Pending)
 	}
 	db := scan + fmt.Sprintf("Database:      %.3f GiB (%d bytes)%s\nHashes:        %d%s\nFilter target: %s\n", float64(s.Bytes)/(1<<30), s.Bytes, note, s.Hashes, note, width)
-	_, err := fmt.Fprintf(out, "lanhibp %s\nUptime:        %s\nSync:          %s\nReady:         %s\nLookups since start:  %d\nAverage lookups/s:    %.5g\nLookups/s (last 60s): %.5g\nPeak lookups/s:       %d\nPeak recorded at:     %s\nLast lookup:          %s\nPositive matches:     %d (%.2f%%)\nLast positive match:  %s\n%sProgress:      %.2f%% (%d/%d ranges)\nRate:          %.2f ranges/s (limit %d/s)\nDownload:      %.3f MiB/s\nRemaining:     %s\nLast complete: %s\n%s", s.Version, time.Duration(s.Uptime)*time.Second, phase, ready, s.Lookups, s.LookupsPerSecond, s.RecentRate, s.PeakRate, eventTime(s.PeakAt), eventSource(s.LastLookupAt, s.LastLookupIP), s.Matches, s.MatchPercent, eventSource(s.LastPositiveMatchAt, s.LastPositiveMatchIP), db, s.Percent, count, s.Total, s.Rate, s.Limit, s.Payload, eta, last, schedule)
+	_, err := fmt.Fprintf(out, "lanhibp %s\nLog level:     %s\nUptime:        %s\nSync:          %s\nReady:         %s\nLookups since start:  %d\nAverage lookups/s:    %.5g\nLookups/s (last 60s): %.5g\nPeak lookups/s:       %d\nPeak recorded at:     %s\nLast lookup:          %s\nPositive matches:     %d (%.2f%%)\nLast positive match:  %s\n%sProgress:      %.2f%% (%d/%d ranges)\nRate:          %.2f ranges/s (limit %d/s)\nDownload:      %.3f MiB/s\nRemaining:     %s\nLast complete: %s\n%s", s.Version, s.LogLevel, time.Duration(s.Uptime)*time.Second, phase, ready, s.Lookups, s.LookupsPerSecond, s.RecentRate, s.PeakRate, eventTime(s.PeakAt), eventSource(s.LastLookupAt, s.LastLookupIP), s.Matches, s.MatchPercent, eventSource(s.LastPositiveMatchAt, s.LastPositiveMatchIP), db, s.Percent, count, s.Total, s.Rate, s.Limit, s.Payload, eta, last, schedule)
 	return err
 }

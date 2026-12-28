@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -20,6 +21,20 @@ func TestJournalLevels(t *testing.T) {
 			}
 			var out bytes.Buffer
 			j := newJournal(&out, c.LogLevel, true)
+			old := journal
+			journal = j
+			t.Cleanup(func() { journal = old })
+			var m mirror
+			m.status.Store(&progress{})
+			report := m.snapshot()
+			data, err := json.Marshal(report)
+			if err != nil || !bytes.Contains(data, []byte(`"log_level":"`+tc.name+`"`)) {
+				t.Fatal(string(data), err)
+			}
+			var cli bytes.Buffer
+			if err := report.print(&cli); err != nil || !strings.Contains(cli.String(), "Log level:     "+tc.name+"\n") {
+				t.Fatal(cli.String(), err)
+			}
 			j.err.Print("failure")
 			j.warn.Print("warning")
 			j.info.Print("startup")
