@@ -353,9 +353,38 @@ TLS handshakes use the replacement certificate without restarting the
 service. Renewal errors leave the previous certificate loaded. Monitor
 the journal and certificate expiry, as clients will reject expired certificates.
 
+## Journal logging
+
+Set `log_level` in `/etc/lanhibp/config.json`. For example, add
+`"log_level": "warn",` before the existing `filter_bits` entry.
+Omitting the setting defaults to `info`. Use one of the lowercase values
+below. Other values prevent startup.
+
+| Level | Messages sent to the systemd journal |
+| --- | --- |
+| `none` | No LANHIBP messages, including fatal errors |
+| `error` | Errors such as failed downloads, certificate failures and listener errors |
+| `warn` | Errors plus warnings about upstream backoff or invalid database entries |
+| `info` | All of the above plus startup version, listeners, sync events and certificate status |
+| `debug` | All of the above plus worker and rate settings, checkpoints, scan and sync progress |
+
+Restart after editing and check the journal with
+
+```sh
+sudo systemctl restart lanhibp
+sudo journalctl -u lanhibp -f
+```
+
+All levels leave CLI output, API responses and the separate `progress.log`
+unchanged. Debug adds no password lookup records. At `none`, systemd can
+still report unit starts, stops and failures. If the configuration cannot
+be read, LANHIBP can report the error before the setting takes effect.
+
 ## Monitor progress
 
-Each startup records the running version in the systemd journal and, after acquiring the data lock, in progress.log. Check the same value in the `version` field of `GET /v1/status`.
+After acquiring the data lock, LANHIBP records the running version in
+progress.log. At `info` and `debug` it also reports the version to the
+journal. Check the same value in the `version` field of `GET /v1/status`.
 
 Follow the private progress log as root on Debian. No systemd or config
 changes are required for logging. If you override -data, the log follows
@@ -405,7 +434,7 @@ for error details.
   resets the rate sample and retains the saved cursor.
 * Rotation keeps progress.log and progress.log.1, up to 5 MiB each.
   Entries contain startup, scan and sweep information. A log write failure is reported
-  in the systemd journal and does not stop downloads.
+  in the systemd journal unless `log_level` is `none`. Downloads continue.
 
 ## Updates and recovery
 

@@ -6,6 +6,16 @@ number for corrections. Reset the numbers to the right of the one changed.
 Record each release's creation date as YYYY-MM-DD, newest first. Include
 changes to configuration, stored data, deployment and rollback when applicable.
 
+## 1.20.0 — 2026-12-28
+
+- Add `log_level` for systemd journal output. Select `none`, `error`, `warn`,
+  `info` (default) or `debug`. The separate progress log is unchanged.
+
+**Upgrade from 1.19.0.** Run `sudo /usr/local/bin/lanhibp --upgrade`.
+Existing configurations work unchanged. To change verbosity, set
+`log_level` after upgrading and restart the service. Remove the key before
+rolling back to an older binary. No database changes are required.
+
 ## 1.19.0 — 2026-12-26
 
 - Show the connecting server’s IP address for the last completed lookup

@@ -1,4 +1,5 @@
 {
+  "log_level": "info",
   "filter_bits": 32,
   "listen": ":8443",
   "allow": [

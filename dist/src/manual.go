@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"os"
 	"path/filepath"
@@ -34,7 +33,7 @@ func (m *mirror) serveUpdates(ctx context.Context, l net.Listener) {
 		c, err := l.Accept()
 		if err != nil {
 			if !errors.Is(err, net.ErrClosed) {
-				log.Printf("update listener: %v", err)
+				journal.err.Printf("update listener: %v", err)
 			}
 			return
 		}

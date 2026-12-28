@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -64,7 +63,7 @@ func (m *mirror) restore() error {
 		return errors.New("invalid saved filter width")
 	}
 	if previous != m.filterBits() {
-		log.Printf("switching filters from %d to %d bits; restarting sweep", previous, m.filterBits())
+		journal.info.Printf("switching filters from %d to %d bits; restarting sweep", previous, m.filterBits())
 		if s.Next == 0 && s.Failures == 0 && !s.Completed.IsZero() {
 			s.Resume = s.RetryUntil
 		}
@@ -84,6 +83,7 @@ func (m *mirror) checkpoint(s progress) error {
 		return e
 	}
 	m.status.Store(&s)
+	journal.debug.Printf("checkpoint next_prefix=%d failures=%d resume_at=%s", s.Next, s.Failures, s.Resume.UTC().Format(time.RFC3339))
 	return nil
 }
 func retryAfter(header string, now time.Time) time.Time {
@@ -197,7 +197,7 @@ func (m *mirror) run(ctx context.Context, c config) error {
 				reply <- err
 				return err
 			}
-			log.Print("manual refresh requested")
+			journal.info.Print("manual refresh requested")
 			reply <- nil
 		case <-time.After(time.Until(s.Resume)):
 		}
@@ -205,7 +205,7 @@ func (m *mirror) run(ctx context.Context, c config) error {
 		if s.Completed.IsZero() {
 			workers, rate = c.InitialWorkers, c.InitialRate
 		}
-		log.Printf("sync from %05X, concurrency %d, aggregate limit %d/s", s.Next, workers, s.rate(rate))
+		journal.info.Printf("sync from %05X, concurrency %d, aggregate limit %d/s", s.Next, workers, s.rate(rate))
 		if err := m.sweep(ctx, c.Days, workers, rate, &s, &earliest); err != nil {
 			return err
 		}
@@ -254,7 +254,7 @@ func (m *mirror) sweep(ctx context.Context, days, workers, rate int, s *progress
 				if scheduled.After(s.Resume) {
 					s.Resume = scheduled
 				}
-				log.Printf("sweep completed, next start %s", s.Resume)
+				journal.info.Printf("sweep completed, next start %s", s.Resume)
 			}
 			if err := m.checkpoint(*s); err != nil {
 				return err
@@ -311,7 +311,7 @@ func (m *mirror) sweep(ctx context.Context, days, workers, rate int, s *progress
 			s.reduce(rate)
 			reduced = true
 			persist = true
-			log.Printf("upstream backoff: %d/s to %d/s, recovery guard %d/s", previous, s.rate(rate), s.Guard)
+			journal.warn.Printf("upstream backoff: %d/s to %d/s, recovery guard %d/s", previous, s.rate(rate), s.Guard)
 		}
 		if r.err != nil && !errors.Is(r.err, context.Canceled) {
 			stopping = true
@@ -321,7 +321,7 @@ func (m *mirror) sweep(ctx context.Context, days, workers, rate int, s *progress
 				s.Failures++
 				persist = true
 			}
-			log.Printf("range %05X: %v; pausing downloads", r.prefix, r.err)
+			journal.err.Printf("range %05X: %v; pausing downloads", r.prefix, r.err)
 		} else if r.err == nil {
 			finished[r.prefix] = true
 			for finished[s.Next] {
@@ -347,7 +347,7 @@ func (m *mirror) sweep(ctx context.Context, days, workers, rate int, s *progress
 		if !stopping && s.recover(rate, now.Sub(healthySince)) {
 			healthySince = now
 			persist = true
-			log.Printf("upstream recovery: aggregate limit %d/s", s.rate(rate))
+			journal.info.Printf("upstream recovery: aggregate limit %d/s", s.rate(rate))
 		}
 		// Drain already started requests on backoff, retaining the longest
 		// server delay. Never publish a cursor past a failed or cancelled prefix.

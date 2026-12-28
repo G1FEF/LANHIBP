@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"math"
 	"net"
 	"net/netip"
@@ -146,7 +145,7 @@ func (m *mirror) serveStatus(l net.Listener) {
 		conn, err := l.Accept()
 		if err != nil {
 			if !errors.Is(err, net.ErrClosed) {
-				log.Printf("local status listener: %v", err)
+				journal.err.Printf("local status listener: %v", err)
 			}
 			return
 		}

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"log"
 	"math"
 	"os"
 	"path/filepath"
@@ -205,5 +204,9 @@ func (m *mirror) verifyDatabase(ctx context.Context) {
 	d.stats.Scanning = false
 	stats := d.stats
 	d.mu.Unlock()
-	log.Printf("database inventory: %d hashes, %d allocated bytes, %d invalid or unreadable entries", stats.Hashes, stats.Bytes, stats.Invalid)
+	inventoryLog := journal.info
+	if stats.Invalid > 0 {
+		inventoryLog = journal.warn
+	}
+	inventoryLog.Printf("database inventory: %d hashes, %d allocated bytes, %d invalid or unreadable entries", stats.Hashes, stats.Bytes, stats.Invalid)
 }

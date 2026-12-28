@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"log"
 	"net"
 	"net/http"
 	"net/netip"
@@ -97,11 +96,11 @@ func (c *certificates) certbot(ctx context.Context, args []string) error {
 	srv := http.Server{Handler: challengeHandler(root), ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192}
 	go func() {
 		if err := srv.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Printf("HTTP-01 listener: %v", err)
+			journal.err.Printf("HTTP-01 listener: %v", err)
 		}
 	}()
 	defer srv.Close()
-	log.Print("HTTP-01 challenge listener active on port 80 during Certbot check")
+	journal.info.Print("HTTP-01 challenge listener active on port 80 during Certbot check")
 
 	cmd := exec.CommandContext(ctx, "/usr/bin/certbot", args...)
 	// Certbot writes its detailed log in the private state directory.
@@ -144,9 +143,9 @@ func (c *certificates) maintain(ctx context.Context) {
 			delay = 12 * time.Hour
 		}
 		if err := c.refresh(ctx); err != nil {
-			log.Printf("certificate renewal check failed, keeping current certificate: %v", err)
+			journal.err.Printf("certificate renewal check failed, keeping current certificate: %v", err)
 		} else {
-			log.Printf("TLS certificate valid until %s", c.current.Load().Leaf.NotAfter)
+			journal.info.Printf("TLS certificate valid until %s", c.current.Load().Leaf.NotAfter)
 		}
 	}
 }
@@ -186,7 +185,7 @@ func setupTLS(ctx context.Context, c config, dir string) (*tls.Config, error) {
 			if err == nil {
 				break
 			}
-			log.Printf("certificate acquisition failed: %v; retrying in one hour", err)
+			journal.err.Printf("certificate acquisition failed: %v; retrying in one hour", err)
 			select {
 			case <-ctx.Done():
 				return nil, ctx.Err()
@@ -194,7 +193,7 @@ func setupTLS(ctx context.Context, c config, dir string) (*tls.Config, error) {
 			}
 		}
 	}
-	log.Printf("managed TLS certificate for %s valid until %s", o.Domain, manager.current.Load().Leaf.NotAfter)
+	journal.info.Printf("managed TLS certificate for %s valid until %s", o.Domain, manager.current.Load().Leaf.NotAfter)
 	tc.GetCertificate = manager.get
 	go manager.maintain(ctx)
 	return tc, nil

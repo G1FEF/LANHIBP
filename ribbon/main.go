@@ -8,7 +8,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log"
 	"mime"
 	"net"
 	"net/http"
@@ -20,9 +19,10 @@ import (
 	"time"
 )
 
-const version = "1.19.0"
+const version = "1.20.0"
 
 type config struct {
+	LogLevel       logLevel     `json:"log_level"`
 	FilterBits     int          `json:"filter_bits"`
 	ACME           *letsEncrypt `json:"letsencrypt"`
 	Listen         string       `json:"listen"`
@@ -171,24 +171,27 @@ func start(args []string, stdout io.Writer) error {
 	if *showStatus {
 		return readStatus(*dir, stdout)
 	}
-	log.Printf("lanhibp starting version=%s", version)
 	in, e := os.Open(*path)
 	if e != nil {
 		return e
 	}
 	defer in.Close()
-	c := config{FilterBits: 32, InitialWorkers: 8, InitialRate: 50, RefreshWorkers: 8, Rate: 50}
+	c := config{LogLevel: logInfo, FilterBits: 32, InitialWorkers: 8, InitialRate: 50, RefreshWorkers: 8, Rate: 50}
 	dec := json.NewDecoder(in)
 	dec.DisallowUnknownFields()
-	if e = dec.Decode(&c); e != nil {
+	e = dec.Decode(&c)
+	configureJournal(c.LogLevel)
+	if e != nil {
 		return e
 	}
+	journal.info.Printf("lanhibp starting version=%s", version)
 	if !validWidth(c.FilterBits) {
 		return errors.New("filter_bits must be 16, 24 or 32")
 	}
 	if dec.Decode(new(any)) != io.EOF || c.InitialWorkers < 1 || c.InitialWorkers > 32 || c.InitialRate < 1 || c.InitialRate > 100 || c.RefreshWorkers < 1 || c.RefreshWorkers > 32 || c.Rate < 1 || c.Rate > 100 || c.Days < 1 || c.Days > 365 || c.Listen == "" {
 		return errors.New("invalid configuration")
 	}
+	journal.debug.Printf("filter_bits=%d initial_workers=%d initial_limit=%d/s refresh_workers=%d refresh_limit=%d/s refresh_days=%d", c.FilterBits, c.InitialWorkers, c.InitialRate, c.RefreshWorkers, c.Rate, c.Days)
 	a, e := rules(c.Allow)
 	if e != nil {
 		return e
@@ -225,14 +228,14 @@ func start(args []string, stdout io.Writer) error {
 	}
 	local, err := m.listenLocal("status.sock")
 	if err != nil {
-		log.Printf("local status unavailable: %v", err)
+		journal.err.Printf("local status unavailable: %v", err)
 	} else {
 		defer local.Close()
 		go m.serveStatus(local)
 	}
 	control, err := m.listenLocal("update.sock")
 	if err != nil {
-		log.Printf("manual update unavailable: %v", err)
+		journal.err.Printf("manual update unavailable: %v", err)
 	} else {
 		defer control.Close()
 		go m.serveUpdates(ctx, control)
@@ -245,7 +248,7 @@ func start(args []string, stdout io.Writer) error {
 	go func() { done <- m.run(ctx, c) }()
 	web := make(chan error, 1)
 	go func() { web <- srv.ServeTLS(l, "", "") }()
-	log.Printf("listening on %s", l.Addr())
+	journal.info.Printf("listening on %s", l.Addr())
 	select {
 	case e = <-web:
 		cancel()
@@ -258,6 +261,6 @@ func start(args []string, stdout io.Writer) error {
 }
 func main() {
 	if e := start(os.Args[1:], os.Stdout); e != nil {
-		log.Fatal(e)
+		journal.err.Fatal(e)
 	}
 }

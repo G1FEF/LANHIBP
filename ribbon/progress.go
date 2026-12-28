@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"log"
 	"math"
 	"os"
 	"path/filepath"
@@ -55,8 +54,9 @@ func (l *sweepLog) report(now time.Time, event string, next int, resume time.Tim
 	percent := percentage(next)
 	line := fmt.Sprintf("%s phase=%s state=%s progress=%d/%d (%.2f%%) rate=%.2f ranges/s payload=%.3f MiB/s eta=%s%s\n",
 		now.UTC().Format(time.RFC3339), l.phase, event, next, total, percent, rate, mib, eta, extra)
+	journal.debug.Print(line)
 	if err := appendProgress(filepath.Join(l.m.dir, "progress.log"), line); err != nil {
-		log.Printf("cannot write progress log: %v", err)
+		journal.err.Printf("cannot write progress log: %v", err)
 	}
 	l.last, l.cursor, l.bytes = now, next, n
 }
@@ -64,7 +64,7 @@ func (l *sweepLog) report(now time.Time, event string, next int, resume time.Tim
 func logStartup(dir string) {
 	line := fmt.Sprintf("%s state=starting version=%s\n", time.Now().UTC().Format(time.RFC3339), version)
 	if err := appendProgress(filepath.Join(dir, "progress.log"), line); err != nil {
-		log.Printf("cannot write startup log: %v", err)
+		journal.err.Printf("cannot write startup log: %v", err)
 	}
 }
 
@@ -167,7 +167,8 @@ func (m *mirror) logScan(now time.Time, final bool) {
 	}
 	line := fmt.Sprintf("%s phase=scan state=%s progress=%d/%d (%.2f%%) rate=%.2f files/s eta=%s invalid=%d\n",
 		now.UTC().Format(time.RFC3339), state, s.ScanDone, s.ScanTotal, s.ScanPercent, rate, eta, s.Invalid)
+	journal.debug.Print(line)
 	if err := appendProgress(filepath.Join(m.dir, "progress.log"), line); err != nil {
-		log.Printf("cannot write scan progress: %v", err)
+		journal.err.Printf("cannot write scan progress: %v", err)
 	}
 }
