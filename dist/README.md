@@ -46,7 +46,6 @@ sudo du -sh /var/lib/lanhibp
 |---|---|
 | `000/00000.r32` through `FFF/FFFFF.r32` | One filter per five-digit hexadecimal prefix |
 | `state.json` | Sweep cursor, completion and retry times, pacing and filter target |
-| `progress.log`, `progress.log.1` | Current and previous rotating logs |
 | `lock`, `status.sock`, `update.sock` | Service lock and private local interfaces |
 | `letsencrypt/`, `letsencrypt-staging/` | Optional Certbot account, certificate and key files |
 
@@ -375,23 +374,22 @@ sudo systemctl restart lanhibp
 sudo journalctl -u lanhibp -f
 ```
 
-All levels leave CLI output, API responses and the separate `progress.log`
-unchanged. Debug adds no password lookup records. At `none`, systemd can
+CLI and API progress remain available at every level. Debug adds no password lookup records. At `none`, systemd can
 still report unit starts, stops and failures. If the configuration cannot
 be read, LANHIBP can report the error before the setting takes effect.
 
 ## Monitor progress
 
-After acquiring the data lock, LANHIBP records the running version in
-progress.log. At `info` and `debug` it also reports the version to the
-journal. Check the same value in the `version` field of `GET /v1/status`.
+Set `"log_level": "debug"` and restart LANHIBP to send detailed startup
+scan, initial download and refresh progress to the systemd journal.
+LANHIBP leaves any existing `progress.log` and `progress.log.1` untouched.
+Journald controls retention of new entries. The startup version appears at
+`info` and `debug` and is always available from `GET /v1/status`.
 
-Follow the private progress log as root on Debian. No systemd or config
-changes are required for logging. If you override -data, the log follows
-that directory.
+Follow progress entries with
 
 ```sh
-tail -F /var/lib/lanhibp/progress.log
+sudo journalctl -u lanhibp -f -o cat --grep='phase=(scan|initial|refresh)'
 ```
 
 While the startup scan is active, the service writes a `phase=scan`
@@ -409,7 +407,7 @@ files, the log shows `state=listing` and `eta=unknown`. The invalid count
 includes unreadable or corrupt entries. To follow scan entries only:
 
 ```sh
-tail -F /var/lib/lanhibp/progress.log | grep --line-buffered 'phase=scan'
+sudo journalctl -u lanhibp -f -o cat --grep='phase=scan'
 ```
 
 Example entry during a scheduled refresh with all ranges unchanged:
@@ -432,9 +430,6 @@ for error details.
 * ETA divides the remaining range count by the current rate. It is unknown
   at startup, during pauses and when progress stalls. Restarting or resuming
   resets the rate sample and retains the saved cursor.
-* Rotation keeps progress.log and progress.log.1, up to 5 MiB each.
-  Entries contain startup, scan and sweep information. A log write failure is reported
-  in the systemd journal unless `log_level` is `none`. Downloads continue.
 
 ## Updates and recovery
 

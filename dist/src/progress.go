@@ -1,20 +1,10 @@
 package main
 
 import (
-	"fmt"
 	"math"
-	"os"
-	"path/filepath"
-	"sync"
 	"time"
 )
 
-const logLimit = 5 << 20
-
-// Both scan and sweep writers share the same rotation and append operation.
-var progressMu sync.Mutex
-
-// Logging errors must not interrupt the mirror.
 type sweepLog struct {
 	m      *mirror
 	phase  string
@@ -52,43 +42,9 @@ func (l *sweepLog) report(now time.Time, event string, next int, resume time.Tim
 	}
 	// Truncate to avoid reporting 100% while the last prefixes are outstanding.
 	percent := percentage(next)
-	line := fmt.Sprintf("%s phase=%s state=%s progress=%d/%d (%.2f%%) rate=%.2f ranges/s payload=%.3f MiB/s eta=%s%s\n",
+	journal.debug.Printf("%s phase=%s state=%s progress=%d/%d (%.2f%%) rate=%.2f ranges/s payload=%.3f MiB/s eta=%s%s\n",
 		now.UTC().Format(time.RFC3339), l.phase, event, next, total, percent, rate, mib, eta, extra)
-	journal.debug.Print(line)
-	if err := appendProgress(filepath.Join(l.m.dir, "progress.log"), line); err != nil {
-		journal.err.Printf("cannot write progress log: %v", err)
-	}
 	l.last, l.cursor, l.bytes = now, next, n
-}
-
-func logStartup(dir string) {
-	line := fmt.Sprintf("%s state=starting version=%s\n", time.Now().UTC().Format(time.RFC3339), version)
-	if err := appendProgress(filepath.Join(dir, "progress.log"), line); err != nil {
-		journal.err.Printf("cannot write startup log: %v", err)
-	}
-}
-
-func appendProgress(path, line string) error {
-	progressMu.Lock()
-	defer progressMu.Unlock()
-	info, err := os.Stat(path)
-	if err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	if err == nil && info.Size()+int64(len(line)) > logLimit {
-		if err = os.Rename(path, path+".1"); err != nil {
-			return err
-		}
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
-	if err != nil {
-		return err
-	}
-	_, err = f.WriteString(line)
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	return err
 }
 
 type rates struct{ ranges, payload float64 }
@@ -165,10 +121,6 @@ func (m *mirror) logScan(now time.Time, final bool) {
 	if s.ScanETA != nil {
 		eta = (time.Duration(*s.ScanETA) * time.Second).String()
 	}
-	line := fmt.Sprintf("%s phase=scan state=%s progress=%d/%d (%.2f%%) rate=%.2f files/s eta=%s invalid=%d\n",
+	journal.debug.Printf("%s phase=scan state=%s progress=%d/%d (%.2f%%) rate=%.2f files/s eta=%s invalid=%d\n",
 		now.UTC().Format(time.RFC3339), state, s.ScanDone, s.ScanTotal, s.ScanPercent, rate, eta, s.Invalid)
-	journal.debug.Print(line)
-	if err := appendProgress(filepath.Join(m.dir, "progress.log"), line); err != nil {
-		journal.err.Printf("cannot write scan progress: %v", err)
-	}
 }

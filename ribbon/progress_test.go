@@ -1,25 +1,48 @@
 package main
 
 import (
+	"bytes"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
 
-func TestStartupVersion(t *testing.T) {
-	dir := t.TempDir()
-	logStartup(dir)
-	b, err := os.ReadFile(filepath.Join(dir, "progress.log"))
-	if err != nil || !strings.HasSuffix(string(b), " state=starting version="+version+"\n") {
-		t.Fatalf("startup log: %q %v", b, err)
+func captureDebug(t *testing.T, level logLevel) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	old := journal.debug
+	journal.debug = newJournal(&buf, level, true).debug
+	t.Cleanup(func() { journal.debug = old })
+	return &buf
+}
+
+func TestProgressOnlyAtDebug(t *testing.T) {
+	for _, level := range []logLevel{logNone, logError, logWarn, logInfo, logDebug} {
+		buf := captureDebug(t, level)
+		m := mirror{dir: t.TempDir()}
+		start := time.Now()
+		m.newLog(progress{}, start).report(start.Add(30*time.Second), "running", 300, time.Time{})
+		m.logScan(start, true)
+		if level == logDebug {
+			if strings.Count(buf.String(), "<7>") != 2 {
+				t.Fatal(buf.String())
+			}
+		} else if buf.Len() != 0 {
+			t.Fatal(level, buf.String())
+		}
+		if got := m.metrics(progress{Next: 300}); got.Rate != 10 || got.ETA == nil {
+			t.Fatal(got)
+		}
+		if files, err := os.ReadDir(m.dir); err != nil || len(files) != 0 {
+			t.Fatal(files, err)
+		}
 	}
 }
 
 func TestProgressLog(t *testing.T) {
 	m := mirror{dir: t.TempDir()}
-	path := filepath.Join(m.dir, "progress.log")
+	buf := captureDebug(t, logDebug)
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	s := progress{Next: total/2 - 1500}
 	m.bodyBytes.Store(500)
@@ -37,11 +60,8 @@ func TestProgressLog(t *testing.T) {
 	stats = m.newLog(s, start)
 	stats.report(start.Add(30*time.Second), "running", total-1, time.Time{})
 	stats.report(start.Add(31*time.Second), "completed", total, time.Time{})
-	b, e := os.ReadFile(path)
-	if e != nil {
-		t.Fatal(e)
-	}
-	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	b := buf.String()
+	lines := strings.Split(strings.TrimSpace(b), "\n")
 	wants := []string{
 		"phase=initial state=started",
 		"(50.00%) rate=50.00 ranges/s payload=1.000 MiB/s eta=2h54m46s",
@@ -52,28 +72,17 @@ func TestProgressLog(t *testing.T) {
 		"phase=refresh state=completed progress=1048576/1048576 (100.00%) rate=1.00 ranges/s payload=0.000 MiB/s eta=0s",
 	}
 	if len(lines) != len(wants) {
-		t.Fatal(string(b))
+		t.Fatal(b)
 	}
 	for i, w := range wants {
 		if !strings.Contains(lines[i], w) {
 			t.Errorf("want %s in %s", w, lines[i])
 		}
 	}
-	if e = os.Truncate(path, logLimit); e != nil {
-		t.Fatal(e)
-	}
-	if e = appendProgress(path, "next\n"); e != nil {
-		t.Fatal(e)
-	}
-	if info, e := os.Stat(path + ".1"); e != nil || info.Size() != logLimit {
-		t.Fatal("rotation failed")
-	}
-	if b, e = os.ReadFile(path); e != nil || string(b) != "next\n" {
-		t.Fatal("new log missing")
-	}
 }
 
 func TestScanLogTicks(t *testing.T) {
+	buf := captureDebug(t, logDebug)
 	m := mirror{dir: t.TempDir()}
 	start := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
 	m.db.stats = databaseStats{Scanning: true, ScanDone: 15000, ScanTotal: 60000}
@@ -86,15 +95,12 @@ func TestScanLogTicks(t *testing.T) {
 	ticks <- start.Add(600 * time.Second)
 	close(finished)
 	<-done
-	b, err := os.ReadFile(filepath.Join(m.dir, "progress.log"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	b := buf.String()
+	lines := strings.Split(strings.TrimSpace(b), "\n")
 	if len(lines) != 3 || !strings.Contains(lines[0], "12:05:00Z phase=scan state=running progress=15000/60000 (25.00%) rate=50.00 files/s eta=15m0s") ||
 		!strings.Contains(lines[1], "12:10:00Z phase=scan state=running progress=15000/60000 (25.00%) rate=25.00 files/s eta=30m0s") ||
 		!strings.Contains(lines[2], "state=stopped") {
-		t.Fatal(string(b))
+		t.Fatal(b)
 	}
 	if m.sample.Load() != nil {
 		t.Fatal("scan replaced download rate")
@@ -102,6 +108,7 @@ func TestScanLogTicks(t *testing.T) {
 }
 
 func TestScanLogLifecycle(t *testing.T) {
+	buf := captureDebug(t, logDebug)
 	m := mirror{dir: t.TempDir()}
 	m.db.stats.Scanning = true
 	now := time.Now()
@@ -110,10 +117,10 @@ func TestScanLogLifecycle(t *testing.T) {
 	m.db.stats = databaseStats{ScanDone: 600, ScanTotal: 600, Invalid: 1}
 	m.logScan(now.Add(6*time.Second), false)
 	m.logScan(now.Add(6*time.Second), true)
-	b, err := os.ReadFile(filepath.Join(m.dir, "progress.log"))
-	if err != nil || strings.Count(string(b), "phase=scan") != 2 ||
-		!strings.Contains(string(b), "state=listing progress=0/0 (0.00%) rate=0.00 files/s eta=unknown") ||
-		!strings.Contains(string(b), "state=completed progress=600/600 (100.00%) rate=100.00 files/s eta=0s invalid=1") {
-		t.Fatal(err, string(b))
+	b := buf.String()
+	if strings.Count(b, "phase=scan") != 2 ||
+		!strings.Contains(b, "state=listing progress=0/0 (0.00%) rate=0.00 files/s eta=unknown") ||
+		!strings.Contains(b, "state=completed progress=600/600 (100.00%) rate=100.00 files/s eta=0s invalid=1") {
+		t.Fatal(b)
 	}
 }

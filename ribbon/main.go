@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-const version = "1.20.0"
+const version = "1.21.0"
 
 type config struct {
 	LogLevel       logLevel     `json:"log_level"`
@@ -140,7 +140,7 @@ func start(args []string, stdout io.Writer) error {
 	showStatus := flags.Bool("status", false, "Show live sync progress, download rate and time remaining.")
 	showVersion := flags.Bool("version", false, "Print the installed version and exit.")
 	path := flags.String("config", "/etc/lanhibp/config.json", "Read service settings from this JSON `file`.")
-	dir := flags.String("data", "/var/lib/lanhibp", "Use this `directory` for database filters, state, logs and sockets.")
+	dir := flags.String("data", "/var/lib/lanhibp", "Use this `directory` for database filters, state and sockets.")
 	flags.Usage = func() { printHelp(flags, flags.Output()) }
 	flags.Parse(args)
 	if *help {
@@ -207,7 +207,6 @@ func start(args []string, stdout io.Writer) error {
 	if e = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); e != nil {
 		return e
 	}
-	logStartup(*dir)
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.MaxIdleConnsPerHost = max(c.InitialWorkers, c.RefreshWorkers)
 	transport.MaxConnsPerHost = max(c.InitialWorkers, c.RefreshWorkers)

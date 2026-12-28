@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -122,6 +123,10 @@ func (m *mirror) publish(f filter) error {
 }
 
 func (m *mirror) scanDatabase(ctx context.Context) {
+	if journal.debug.Writer() == io.Discard {
+		m.verifyDatabase(ctx)
+		return
+	}
 	ticker := time.NewTicker(300 * time.Second)
 	defer ticker.Stop()
 	finished := make(chan struct{})

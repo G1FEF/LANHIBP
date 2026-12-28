@@ -6,6 +6,17 @@ number for corrections. Reset the numbers to the right of the one changed.
 Record each release's creation date as YYYY-MM-DD, newest first. Include
 changes to configuration, stored data, deployment and rollback when applicable.
 
+## 1.21.0 — 2026-12-28
+
+- Send startup scan, initial download and refresh progress exclusively to
+  the journal at `debug`. Stop creating, writing and rotating progress files.
+  Existing files remain untouched. CLI and API progress work at every level.
+
+**Upgrade from 1.20.0.** Run `sudo /usr/local/bin/lanhibp --upgrade`.
+For detailed progress, set `"log_level": "debug"` and restart LANHIBP.
+Replace any progress file monitors with `journalctl -u lanhibp -f --grep='phase='`.
+No database changes are required.
+
 ## 1.20.0 — 2026-12-28
 
 - Add `log_level` for systemd journal output. Select `none`, `error`, `warn`,

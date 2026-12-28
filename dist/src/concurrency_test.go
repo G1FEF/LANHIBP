@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -62,6 +61,7 @@ func TestConcurrentSync(t *testing.T) {
 			if e := m.checkpoint(start); e != nil {
 				t.Fatal(e)
 			}
+			buf := captureDebug(t, logDebug)
 			done := make(chan error, 1)
 			go func() {
 				done <- m.run(ctx, config{InitialWorkers: 3, InitialRate: 50, RefreshWorkers: 2, Rate: 100, Days: 7})
@@ -81,9 +81,8 @@ func TestConcurrentSync(t *testing.T) {
 				} else if scenario == "shutdown" {
 					state = "stopped"
 				}
-				b, err := os.ReadFile(filepath.Join(m.dir, "progress.log"))
-				if err != nil || !strings.Contains(string(b), "phase="+phase+" state="+state) {
-					t.Errorf("unexpected progress log %s (%v)", b, err)
+				if !strings.Contains(buf.String(), "phase="+phase+" state="+state) {
+					t.Errorf("unexpected journal output %s", buf.String())
 				}
 			}()
 			get := func(i int) simulatedRequest {
