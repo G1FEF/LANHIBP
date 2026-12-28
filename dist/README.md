@@ -367,8 +367,8 @@ below. Other values prevent startup.
 | `info` | All of the above plus startup version, listeners, sync events and certificate status |
 | `debug` | All of the above plus worker and rate settings, checkpoints, scan and sync progress |
 
-Both `--status` (Log level) and `GET /v1/status` (`log_level`) show the
-running service’s active setting. Editing the file alone leaves it unchanged.
+Use `--status` to see the running service’s active setting under `Log level`.
+Only the private status socket supplies it. Editing the file alone leaves it unchanged.
 Restart after editing and check the active level and journal with
 
 ```sh

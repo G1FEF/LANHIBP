@@ -90,7 +90,7 @@ type statusReport struct {
 	Lookups          uint64  `json:"total_lookups"`
 	Matches          uint64  `json:"positive_matches"`
 	Version          string  `json:"version"`
-	LogLevel         string  `json:"log_level"`
+	LogLevel         string  `json:"log_level,omitempty"` // Private status socket only.
 	Ready            bool    `json:"ready"`
 	Total            int     `json:"total_prefixes"`
 }
@@ -112,7 +112,7 @@ func (m *mirror) snapshot() statusReport {
 	}
 	return statusReport{databaseStats: m.database(), progress: s, metrics: m.metrics(s),
 		lookupEvents: events, RecentRate: recentRate, Uptime: int64(elapsed / time.Second), LookupsPerSecond: lookupRate(lookups, elapsed),
-		MatchPercent: percent, Lookups: lookups, Matches: hits, Version: version, LogLevel: logLevelNames[journal.level], Ready: !s.Completed.IsZero(), Total: total}
+		MatchPercent: percent, Lookups: lookups, Matches: hits, Version: version, Ready: !s.Completed.IsZero(), Total: total}
 }
 
 // Only called with the exclusive data lock held. A crash can leave a socket
@@ -141,6 +141,12 @@ func (m *mirror) listenLocal(name string) (net.Listener, error) {
 }
 
 // Send one snapshot per connection. The local socket accepts no commands.
+func (m *mirror) localSnapshot() statusReport {
+	s := m.snapshot()
+	s.LogLevel = logLevelNames[journal.level]
+	return s
+}
+
 func (m *mirror) serveStatus(l net.Listener) {
 	for {
 		conn, err := l.Accept()
@@ -151,7 +157,7 @@ func (m *mirror) serveStatus(l net.Listener) {
 			return
 		}
 		conn.SetWriteDeadline(time.Now().Add(time.Second))
-		json.NewEncoder(conn).Encode(m.snapshot())
+		json.NewEncoder(conn).Encode(m.localSnapshot())
 		conn.Close()
 	}
 }

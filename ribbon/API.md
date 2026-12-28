@@ -58,8 +58,7 @@ Send no body. HTTP 200 means the status request succeeded even while downloading
 
 ```json
 {
-  "version": "1.22.0",
-  "log_level": "info",
+  "version": "1.22.1",
   "uptime_seconds": 90061,
   "total_lookups": 12500,
   "average_lookups_per_second": 0.1387948168463597,
@@ -98,9 +97,6 @@ Send no body. HTTP 200 means the status request succeeded even while downloading
 ```
 
 * version is the running service version as a major.minor.bugfixes string. The API path remains /v1. Builds before 1.1.0 omit this field.
-* log_level is the active journal level (`none`, `error`, `warn`, `info` or
-  `debug`). It defaults to `info`. Configuration edits take effect on restart.
-  Versions before 1.22.0 omit this field.
 * uptime_seconds is the elapsed time in whole seconds since the service
   process started, including startup and database scanning.
 * average_lookups_per_second divides total_lookups by elapsed service time

@@ -26,7 +26,11 @@ func TestJournalLevels(t *testing.T) {
 			t.Cleanup(func() { journal = old })
 			var m mirror
 			m.status.Store(&progress{})
-			report := m.snapshot()
+			public, err := json.Marshal(m.snapshot())
+			if err != nil || bytes.Contains(public, []byte(`"log_level"`)) {
+				t.Fatal(string(public), err)
+			}
+			report := m.localSnapshot()
 			data, err := json.Marshal(report)
 			if err != nil || !bytes.Contains(data, []byte(`"log_level":"`+tc.name+`"`)) {
 				t.Fatal(string(data), err)

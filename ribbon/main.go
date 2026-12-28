@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-const version = "1.22.0"
+const version = "1.22.1"
 
 type config struct {
 	LogLevel       logLevel     `json:"log_level"`

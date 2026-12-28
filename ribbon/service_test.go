@@ -114,8 +114,11 @@ func TestAPI(t *testing.T) {
 		w := httptest.NewRecorder()
 		m.handler(a).ServeHTTP(w, req)
 		var obj map[string]any
-		if json.Unmarshal(w.Body.Bytes(), &obj) != nil || obj["log_level"] != "info" || obj["total_lookups"] != 2.0 || obj["positive_matches"] != 1.0 || obj["positive_match_percentage"] != 50.0 || obj["uptime_seconds"] == nil || obj["uptime_seconds"].(float64) < 3600 {
+		if json.Unmarshal(w.Body.Bytes(), &obj) != nil || obj["total_lookups"] != 2.0 || obj["positive_matches"] != 1.0 || obj["positive_match_percentage"] != 50.0 || obj["uptime_seconds"] == nil || obj["uptime_seconds"].(float64) < 3600 {
 			t.Fatal(w.Body.String())
+		}
+		if _, present := obj["log_level"]; present {
+			t.Fatal("HTTP status exposed log_level")
 		}
 		if obj["lookups_per_second_60s"] != 2.0/60 || obj["peak_lookups_per_second"] == nil || obj["peak_lookups_per_second"].(float64) < 1 {
 			t.Fatal(w.Body.String())
